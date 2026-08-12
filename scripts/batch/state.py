@@ -37,6 +37,8 @@ class BatchItem:
     provider_batch_id: str | None = None
     retry_count: int = 0
     error: str | None = None
+    source_id: str = ""
+    previous_revision_sha256: str | None = None
 
     def to_dict(self) -> dict:
         d: dict[str, Any] = {
@@ -54,6 +56,10 @@ class BatchItem:
             d["retry_count"] = self.retry_count
         if self.error:
             d["error"] = self.error
+        if self.source_id:
+            d["source_id"] = self.source_id
+        if self.previous_revision_sha256:
+            d["previous_revision_sha256"] = self.previous_revision_sha256
         return d
 
     @classmethod
@@ -68,6 +74,8 @@ class BatchItem:
             provider_batch_id=d.get("provider_batch_id"),
             retry_count=d.get("retry_count", 0),
             error=d.get("error"),
+            source_id=d.get("source_id", ""),
+            previous_revision_sha256=d.get("previous_revision_sha256"),
         )
 
 
@@ -206,6 +214,7 @@ class BatchState:
             "extracted": counts.get("extracted", 0),
             "failed": counts.get("failed_extraction", 0),
             "applied": counts.get("applied", 0),
+            "blocked_by_policy": counts.get("blocked-by-policy", 0),
         }
 
     def summary(self) -> dict:

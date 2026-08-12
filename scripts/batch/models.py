@@ -166,9 +166,24 @@ class PageMutationPlan(BaseModel):
     conflicts: list[Conflict] = Field(default_factory=list)
     proposed_open_questions: list[str] = Field(default_factory=list)
     proposed_decisions: list[str] = Field(default_factory=list)
+    source_keys: list[str] = Field(default_factory=list)
     # create-only fields
     abstract: str | None = None
     definition: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# High-value claim classification — see classifier.py for full implementations
+# ---------------------------------------------------------------------------
+
+# These types are defined in classifier.py and re-exported here for
+# convenience when importing from models.
+try:
+    from .classifier import HighValueClaim, ClassificationResult
+except ImportError:
+    # classifier.py may not exist in minimal installs; define stubs
+    HighValueClaim = None  # type: ignore[assignment,misc]
+    ClassificationResult = None  # type: ignore[assignment,misc]
 
 
 # ---------------------------------------------------------------------------

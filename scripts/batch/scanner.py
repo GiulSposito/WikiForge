@@ -21,6 +21,7 @@ except ImportError as exc:
 
 VAULT_ROOT = Path(__file__).parent.parent.parent
 SOURCES_MANIFEST = VAULT_ROOT / "manifests" / "sources.yml"
+# TRANSCRIPT_EXTENSIONS is kept for reference; file discovery now uses adapter matching.
 TRANSCRIPT_EXTENSIONS = {".md", ".txt", ".vtt", ".srt"}
 
 
@@ -54,6 +55,17 @@ def make_custom_id(source_key: str) -> str:
     return f"src_{safe}"[:64]
 
 
+def make_source_id(path: Path, vault_root: Path) -> str:
+    """Stable identifier for the logical source document. Derived from vault-relative path."""
+    try:
+        path.relative_to(vault_root)
+    except ValueError:
+        # Path outside vault (e.g. tmp_path in tests) — use stem only
+        return slugify(path.stem)
+    parent_slug = re.sub(r"[^a-z0-9]+", "-", path.parent.name.lower()).strip("-")
+    return f"{parent_slug}-{slugify(path.stem)}" if parent_slug not in ("raw", "") else slugify(path.stem)
+
+
 # ---------------------------------------------------------------------------
 # Existing sources index
 # ---------------------------------------------------------------------------
@@ -63,6 +75,7 @@ class KnownSource:
     slug: str
     raw_path: str | None
     sha256: str | None
+    source_id: str | None = None
 
 
 def load_known_sources() -> list[KnownSource]:
@@ -78,6 +91,7 @@ def load_known_sources() -> list[KnownSource]:
             slug=s.get("slug", ""),
             raw_path=s.get("raw_path") or s.get("path"),
             sha256=s.get("sha256"),
+            source_id=s.get("source_id"),
         ))
     return result
 
@@ -94,6 +108,8 @@ class ScanResult:
     sha256: str
     status: str   # scanned | skipped_duplicate | changed-source
     duplicate_of: str | None = None
+    source_id: str = ""
+    previous_revision_sha256: str | None = None
 
 
 def scan_directory(
@@ -101,6 +117,8 @@ def scan_directory(
     reingest_changed: bool = False,
 ) -> list[ScanResult]:
     """Discover transcript files and classify each against existing sources."""
+    from .adapters import find_adapter  # lazy import; adapters registered at runtime
+
     known = load_known_sources()
 
     by_hash: dict[str, KnownSource] = {}
@@ -118,13 +136,14 @@ def scan_directory(
 
     files = sorted(
         p for p in directory.rglob("*")
-        if p.is_file() and p.suffix.lower() in TRANSCRIPT_EXTENSIONS
+        if p.is_file() and find_adapter(p) is not None
     )
 
     for path in files:
         h = sha256_file(path)
         source_key = make_source_key(path, h)
         custom_id = make_custom_id(source_key)
+        source_id = make_source_id(path, VAULT_ROOT)
         abs_path_str = str(path.resolve())
 
         # Check if already in sources.yml
@@ -155,6 +174,8 @@ def scan_directory(
             status = "scanned"
             duplicate_of = None
 
+        previous_revision_sha256 = known_by_path.sha256 if (status == "scanned" and known_by_path) else None
+
         if status == "scanned":
             seen_hashes[h] = source_key
 
@@ -165,6 +186,8 @@ def scan_directory(
             sha256=h,
             status=status,
             duplicate_of=duplicate_of,
+            source_id=source_id,
+            previous_revision_sha256=previous_revision_sha256,
         ))
 
     return results

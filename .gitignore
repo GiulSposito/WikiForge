@@ -34,3 +34,6 @@ staging/*
 # Large binary files in raw (optional — uncomment if needed)
 # raw/**/*.pdf
 # raw/**/*.pptx
+
+# Search index (generated, not versioned)
+manifests/wiki-index.db

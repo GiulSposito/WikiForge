@@ -1,0 +1,7 @@
+{
+  "description": "No conflict: complementary facts about same topic",
+  "claim_a": {"text": "OAuth 2.0 will be used for external APIs.", "source": "meeting-001"},
+  "claim_b": {"text": "OAuth 2.0 supports token-based authentication.", "source": "meeting-002"},
+  "expected_verdict": "no_conflict",
+  "conflict_type": null
+}

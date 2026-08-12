@@ -1,0 +1,11 @@
+{
+  "description": "Decision claim faithful extraction",
+  "transcript_excerpt": "João: Ficou decidido que migraremos o serviço X para Kubernetes até Q3.",
+  "extracted_claim": {
+    "text": "O serviço X será migrado para Kubernetes.",
+    "kind": "decision",
+    "locator": {"speaker": "João"}
+  },
+  "expected_verdict": "faithful",
+  "evaluation_criteria": "The claim accurately represents what was said without adding or removing information"
+}

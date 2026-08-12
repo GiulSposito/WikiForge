@@ -16,7 +16,30 @@ Use when the user asks a question that can be answered from existing wiki knowle
 - **If one or more topics match**: load only the pages listed under those topics (`pages`, `synthesis`, `decisions`). Skip Step 1 entirely and proceed to Step 2.
 - **If no topic matches** OR the file has `topics: {}` (empty): fall back to Step 1.
 
-### Step 1: Orient (fallback only — skipped when Step 0 matched)
+### Step 0.5: FTS5 Lexical Search (if index available — skipped when Step 0 matched)
+
+- **Only run this step if Step 0 found no match in query-routing.yml**
+- Check if `manifests/wiki-index.db` exists using the Bash tool:
+  ```bash
+  test -f manifests/wiki-index.db && echo "exists" || echo "missing"
+  ```
+- **If the index exists**: run a SQLite FTS5 query to find candidate pages:
+  ```bash
+  python3 -c "
+import sys; sys.path.insert(0, '.')
+from scripts.build_wiki_index import query_fts
+from pathlib import Path
+results = query_fts(Path('manifests/wiki-index.db'), '''QUERY_HERE''', limit=10)
+for r in results:
+    print(f\"  [{r[\'status\']}|{r[\'confidence\']}] {r[\'slug\']} — {r[\'abstract\'][:80]}\")
+"
+  ```
+  Replace QUERY_HERE with keywords extracted from the user's query.
+- **Expand via wikilinks**: if fewer than 3 pages returned, follow wikilinks in the top result (1 hop) to add related candidates
+- **Use FTS5 results as the candidate set** for Step 2 (skip index.md scan)
+- **If the index does not exist or query returns 0 results**: fall through to Step 1
+
+### Step 1: Orient (final fallback — skipped when Step 0 or Step 0.5 matched)
 - Sempre: Read `wiki/index.md` to locate relevant pages
 - Ler `wiki/overview.md` APENAS SE a query é sobre estrutura do vault, convenções, domínios cobertos, ou uma questão ampla sem entidade/conceito específico
 - Para queries pontuais (entidade específica, conceito específico, fato específico): pular `overview.md` e ir diretamente para a página relevante

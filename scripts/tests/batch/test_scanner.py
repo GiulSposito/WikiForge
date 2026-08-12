@@ -135,3 +135,57 @@ def test_scan_scanned_count():
     results = scan_directory(FIXTURES)
     scanned = [r for r in results if r.status == "scanned"]
     assert len(scanned) == 9
+
+
+# ---------------------------------------------------------------------------
+# Unit: source_id stability and revision tracking (v0.3)
+# ---------------------------------------------------------------------------
+
+def test_make_source_id_stable_across_content_changes(tmp_path):
+    """Same path -> same source_id even if content changes."""
+    vault = tmp_path
+    (vault / "raw").mkdir()
+    f = vault / "raw" / "doc.md"
+    f.write_text("version 1")
+    from scripts.batch.scanner import make_source_id
+    sid1 = make_source_id(f, vault)
+    f.write_text("version 2 — completely different content")
+    sid2 = make_source_id(f, vault)
+    assert sid1 == sid2, "source_id must be stable (path-derived, not content-derived)"
+
+
+def test_make_source_id_differs_for_different_paths(tmp_path):
+    """Different paths -> different source_ids."""
+    vault = tmp_path
+    (vault / "raw").mkdir()
+    f1 = vault / "raw" / "doc1.md"
+    f2 = vault / "raw" / "doc2.md"
+    f1.write_text("content")
+    f2.write_text("content")
+    from scripts.batch.scanner import make_source_id
+    assert make_source_id(f1, vault) != make_source_id(f2, vault)
+
+
+def test_revision_id_changes_with_content(tmp_path):
+    """SHA256 changes when file content changes -- confirms revision tracking."""
+    vault = tmp_path
+    f = vault / "doc.md"
+    f.write_text("version 1")
+    h1 = sha256_file(f)
+    f.write_text("version 2")
+    h2 = sha256_file(f)
+    assert h1 != h2, "sha256 must change when content changes"
+
+
+def test_scan_result_has_source_id(tmp_path):
+    """ScanResult now carries source_id field."""
+    from scripts.batch.scanner import ScanResult
+    sr = ScanResult(
+        path=Path("/fake/raw/doc.md"),
+        source_key="doc-abc12345",
+        custom_id="src_doc_abc12345",
+        sha256="abc123",
+        status="scanned",
+        source_id="raw-doc",
+    )
+    assert sr.source_id == "raw-doc"

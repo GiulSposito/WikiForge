@@ -10,6 +10,8 @@ Usage:
   python3 scripts/batch_ingest.py normalize <staging/batch>
   python3 scripts/batch_ingest.py resolve   <staging/batch>
   python3 scripts/batch_ingest.py curate    <staging/batch>
+  python3 scripts/batch_ingest.py classify  <staging/batch>
+  python3 scripts/batch_ingest.py explain   <wiki/page.md> [--claim "text"]
   python3 scripts/batch_ingest.py plan      <staging/batch>
   python3 scripts/batch_ingest.py apply     <staging/batch> --plan-confirmed
   python3 scripts/batch_ingest.py resume    <staging/batch>
@@ -19,6 +21,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -93,6 +96,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
             sha256=r.sha256,
             status=r.status,
             duplicate_of=r.duplicate_of,
+            source_id=r.source_id,
+            previous_revision_sha256=r.previous_revision_sha256,
         )
         state.add_item(item)
 
@@ -119,6 +124,39 @@ def cmd_submit(args: argparse.Namespace) -> int:
     cfg = load_config()
     resolve_model_names(cfg)
     items_to_submit = state.items_by_status("scanned")
+
+    try:
+        from scripts.batch.sensitivity import load_policy, check_policy
+        blocked = []
+        confirmed_items = []
+        for item in items_to_submit:
+            if item.files:
+                path = _VAULT_ROOT / item.files[0]
+                if path.exists():
+                    policy = load_policy(path, _VAULT_ROOT)
+                    ok, reason = check_policy(policy, cfg.provider)
+                    if not ok:
+                        print(f"  BLOCKED [{item.source_key}]: {reason}")
+                        state.update_status(item.source_key, "blocked-by-policy")
+                        blocked.append(item)
+                        continue
+                    if policy.require_confirmation:
+                        print(f"\n  Sensitivity: {policy.sensitivity}")
+                        print(f"  File: {path.relative_to(_VAULT_ROOT)}")
+                        print(f"  Provider: {cfg.provider}")
+                        answer = input("  Send this file to the external API? [y/N]: ")
+                        if answer.strip().lower() != "y":
+                            state.update_status(item.source_key, "blocked-by-policy")
+                            blocked.append(item)
+                            continue
+            confirmed_items.append(item)
+        if blocked:
+            print(f"  Blocked by policy: {len(blocked)} item(s)")
+            state.save()
+        items_to_submit = confirmed_items
+    except ImportError:
+        pass  # sensitivity module not available — skip policy check
+
     if not items_to_submit:
         print("No items in 'scanned' status. Nothing to submit.")
         return 0
@@ -296,6 +334,198 @@ def cmd_curate(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Subcommand: classify
+# ---------------------------------------------------------------------------
+
+def cmd_classify(args: argparse.Namespace) -> int:
+    batch_dir = Path(args.batch).resolve()
+    state = _load_state(batch_dir)
+    if state is None:
+        return 1
+
+    try:
+        from scripts.batch.classifier import classify_high_value_claims, save_classification
+    except ImportError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    from scripts.batch.progress import pipeline_header
+    pipeline_header("Classify")
+
+    result = classify_high_value_claims(state, _VAULT_ROOT)
+    out_path = save_classification(result, state)
+
+    decisions = [i for i in result.items if i.proposed_page_type == "decision"]
+    questions = [i for i in result.items if i.proposed_page_type == "question"]
+
+    print(f"Classification complete: {len(result.items)} high-value claims found")
+    print(f"  Decision proposals: {len(decisions)}")
+    print(f"  Question proposals: {len(questions)}")
+    print()
+    for item in decisions:
+        conf_mark = {"high": "✓", "medium": "~", "low": "?"}.get(item.confidence, "?")
+        print(f"  [{conf_mark}] {item.proposed_slug}")
+        print(f"       {item.text[:80]}")
+    if questions:
+        print(f"\n  Questions to track:")
+        for item in questions:
+            print(f"  [?] {item.proposed_slug}")
+            print(f"       {item.text[:80]}")
+
+    print(f"\nSaved to: {out_path}")
+    print(f"\nNext step: python3 scripts/batch_ingest.py plan {batch_dir}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Explain: trace provenance of a wiki page
+# ---------------------------------------------------------------------------
+
+def _explain_page(page_path: Path, vault_root: Path, claim_filter: str | None = None) -> dict:
+    """
+    Trace the provenance of a wiki page back to its source extractions.
+    Returns a structured dict with slug, sources, and provenance data.
+    """
+    import yaml
+    text = page_path.read_text(encoding="utf-8")
+    fm: dict = {}
+    if text.startswith("---"):
+        parts = text.split("---", 2)
+        if len(parts) >= 3:
+            try:
+                fm = yaml.safe_load(parts[1]) or {}
+            except Exception:
+                pass
+
+    slug = page_path.stem
+    sources = fm.get("sources") or []
+    result = {
+        "slug": slug,
+        "title": fm.get("title") or slug,
+        "type": fm.get("type") or "",
+        "status": fm.get("status") or "",
+        "confidence": fm.get("confidence") or "",
+        "sources_count": len(sources),
+        "sources": sources,
+        "provenance_found": [],
+    }
+
+    prov_extr_dir = vault_root / "manifests" / "provenance" / "extractions"
+    if not prov_extr_dir.exists():
+        result["no_provenance"] = True
+        return result
+
+    for source_key in sources:
+        extr_path = prov_extr_dir / f"{source_key}.json"
+        if not extr_path.exists():
+            continue
+        try:
+            import json as _json
+            data = _json.loads(extr_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+
+        claims_raw = data.get("claims") or []
+        if claim_filter:
+            claims_raw = [
+                c for c in claims_raw
+                if claim_filter.lower() in c.get("text", "").lower()
+            ]
+
+        result["provenance_found"].append({
+            "source_key": source_key,
+            "title": data.get("title") or source_key,
+            "source_date": data.get("source_date"),
+            "extraction_model": data.get("_extraction_model"),
+            "claims": [
+                {
+                    "claim_id": f"{source_key}:c{idx:04d}",
+                    "text": c.get("text", ""),
+                    "kind": c.get("kind", "fact"),
+                    "locator": c.get("locator") or {},
+                }
+                for idx, c in enumerate(claims_raw)
+            ],
+        })
+
+    return result
+
+
+def cmd_explain(args: argparse.Namespace) -> int:
+    """Explain the provenance of a wiki page — where each claim came from."""
+    import yaml
+    page_path = Path(args.page).resolve()
+    if not page_path.exists():
+        print(f"Error: page not found: {page_path}", file=sys.stderr)
+        return 1
+
+    result = _explain_page(
+        page_path,
+        vault_root=_VAULT_ROOT,
+        claim_filter=getattr(args, "claim", None),
+    )
+
+    print(f"Page: {page_path.relative_to(_VAULT_ROOT)}")
+    print(f"Status: {result['status']} | Confidence: {result['confidence']} | Sources: {result['sources_count']}")
+    print()
+
+    if result.get("no_provenance"):
+        print("No provenance data found.")
+        print(f"Run 'apply' first to generate provenance artifacts in manifests/provenance/")
+        return 0
+
+    if not result["provenance_found"]:
+        print(f"No provenance extractions found for sources: {result['sources']}")
+        print("Provenance extractions are saved in manifests/provenance/extractions/")
+        return 0
+
+    print("Claims (from provenance):")
+    for src in result["provenance_found"]:
+        print(f"\n  Source: {src['source_key']} ({src.get('title', '')})")
+        if src.get("source_date"):
+            print(f"  Date: {src['source_date']}")
+        if src.get("extraction_model"):
+            print(f"  Extraction model: {src['extraction_model']}")
+        for claim in src["claims"]:
+            loc = claim["locator"]
+            loc_str = ""
+            if loc.get("timestamp_start"):
+                loc_str = loc["timestamp_start"]
+                if loc.get("timestamp_end"):
+                    loc_str += f" – {loc['timestamp_end']}"
+            elif loc.get("line_start") is not None:
+                loc_str = f"lines {loc['line_start']}"
+                if loc.get("line_end") is not None:
+                    loc_str += f"–{loc['line_end']}"
+            print(f"\n  [{claim['claim_id']}]  \"{claim['text']}\"")
+            if loc_str:
+                print(f"    Locator: {loc_str}")
+            if loc.get("speaker"):
+                print(f"    Speaker: {loc['speaker']}")
+
+    # Find pages that depend on this slug (wikilinks)
+    slug = result["slug"]
+    dependents = []
+    wiki_dir = _VAULT_ROOT / "wiki"
+    if wiki_dir.exists():
+        for md_path in wiki_dir.rglob("*.md"):
+            if md_path.stem == slug:
+                continue
+            try:
+                if f"[[{slug}]]" in md_path.read_text(encoding="utf-8"):
+                    dependents.append(str(md_path.relative_to(_VAULT_ROOT)))
+            except Exception:
+                pass
+
+    if dependents:
+        print(f"\nPages that depend on {slug} (wikilinks to this page):")
+        for dep in sorted(dependents):
+            print(f"  - {dep}")
+
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # Subcommand: plan (dry-run)
 # ---------------------------------------------------------------------------
 
@@ -350,14 +580,25 @@ def cmd_apply(args: argparse.Namespace) -> int:
     try:
         from scripts.batch.qa import run_qa_checks
         from scripts.batch.writer import apply_update_plan
-        from scripts.batch.planner import build_update_plan
+        from scripts.batch.planner import load_saved_plan
     except ImportError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
     from scripts.batch.progress import pipeline_header
     pipeline_header("Apply")
-    plan = build_update_plan(state, _VAULT_ROOT)
+    try:
+        plan, saved_sha, current_sha = load_saved_plan(batch_dir)
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if saved_sha and saved_sha != current_sha:
+        print(
+            "Error: update-plan.json changed since 'plan' was run. Re-run 'plan' first.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"Loaded plan: {plan.batch_id} (sha256: {current_sha[:12]}...)")
 
     qa_ok, qa_report = run_qa_checks(plan, state, _VAULT_ROOT)
     if not qa_ok:
@@ -405,6 +646,12 @@ def cmd_resume(args: argparse.Namespace) -> int:
     if state.items_by_status("resolved"):
         print("Next step: curate")
         return cmd_curate(args)
+
+    if state.items_by_status("curated"):
+        classify_dir = batch_dir / "classify"
+        if not (classify_dir / "result.json").exists():
+            print("Next step: classify")
+            return cmd_classify(argparse.Namespace(batch=str(batch_dir)))
 
     update_plan_path = batch_dir / "update-plan.json"
     if not update_plan_path.exists():
@@ -469,7 +716,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             return rc
 
     # normalize → resolve → curate → plan
-    for step_fn in (cmd_normalize, cmd_resolve, cmd_curate, cmd_plan):
+    for step_fn in (cmd_normalize, cmd_resolve, cmd_curate, cmd_classify, cmd_plan):
         rc = step_fn(argparse.Namespace(batch=str(batch_dir)))
         if rc != 0:
             return rc
@@ -636,7 +883,7 @@ def _load_state(batch_dir: Path) -> BatchState | None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="batch_ingest",
-        description="Batch ingestion pipeline for myWikiLLM vault",
+        description="Batch ingestion pipeline for WikiForge vault",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -706,6 +953,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Check / verify model configuration for the current environment (LiteLLM/proxy)",
     )
     p_models.set_defaults(func=cmd_models)
+
+    # classify
+    p_classify = sub.add_parser("classify", help="Classify high-value claims (decisions/questions) from extraction output")
+    p_classify.add_argument("batch", help="Path to staging/batch directory")
+    p_classify.set_defaults(func=cmd_classify)
+
+    # explain
+    p_explain = sub.add_parser("explain", help="Trace provenance of a wiki page")
+    p_explain.add_argument("page", help="Path to wiki page (e.g. wiki/concepts/oauth.md)")
+    p_explain.add_argument("--claim", default=None, help="Filter by claim text substring")
+    p_explain.set_defaults(func=cmd_explain)
 
     return parser
 

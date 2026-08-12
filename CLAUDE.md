@@ -1,4 +1,4 @@
-# CLAUDE.md — LLM Wiki Vault
+# CLAUDE.md — WikiForge
 
 You are the knowledge compiler for this vault. Transform raw source material into a structured, interlinked, versioned Markdown knowledge base: extracting claims, resolving entities, surfacing contradictions, and building a coherent web of knowledge that accumulates value with every ingest cycle.
 

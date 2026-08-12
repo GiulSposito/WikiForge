@@ -199,22 +199,15 @@ The writer:
 
 ---
 
-### Step 8: QA report and validation
+### Step 8: QA and health check
 
-After apply, run post-apply validation:
+After apply, run a full wiki health check by following the wiki-lint protocol (`.claude/skills/wiki-lint/SKILL.md`). Do NOT suggest it — execute it as a mandatory step of the batch ingest flow:
 
-```bash
-python3 scripts/validate_frontmatter.py
-python3 scripts/validate_links.py
-python3 scripts/find_orphans.py
-```
+- Run `python3 scripts/wiki_lint.py` for deterministic checks (frontmatter, links, orphans)
+- Perform all semantic checks (near-duplicates, index gaps, promotion candidates, etc.)
+- Save the full report to `outputs/reports/wiki-lint-YYYY-MM-DD.md`
 
-Present any errors to the user.
-
-Then suggest:
-```
-Consider running /wiki-lint for a full semantic health check.
-```
+Present all findings to the user before closing the session.
 
 ---
 

@@ -215,3 +215,48 @@ def test_plan_append_only():
     assert "replace_page" not in plan_dict
     assert "delete_section" not in plan_dict
     assert "rename_file" not in plan_dict
+
+
+# ---------------------------------------------------------------------------
+# Planner: SHA256 plan integrity
+# ---------------------------------------------------------------------------
+
+def test_build_update_plan_saves_sha256(tmp_path, monkeypatch):
+    monkeypatch.setattr("scripts.batch.state.STAGING_ROOT", tmp_path)
+    state = BatchState.create("sha256-test")
+    build_update_plan(state, tmp_path)
+    sha256_path = state.batch_dir / "update-plan.sha256"
+    assert sha256_path.exists(), "SHA256 file should be saved alongside update-plan.json"
+    saved_hash = sha256_path.read_text(encoding="utf-8").strip()
+    assert len(saved_hash) == 64, "SHA256 hex digest should be 64 chars"
+
+
+def test_load_saved_plan_ok(tmp_path, monkeypatch):
+    from scripts.batch.planner import load_saved_plan
+    monkeypatch.setattr("scripts.batch.state.STAGING_ROOT", tmp_path)
+    state = BatchState.create("load-test")
+    build_update_plan(state, tmp_path)
+    plan, saved_sha, current_sha = load_saved_plan(state.batch_dir)
+    assert isinstance(plan, UpdatePlan)
+    assert saved_sha == current_sha, "Unmodified plan: saved_sha must equal current_sha"
+
+
+def test_load_saved_plan_detects_tampering(tmp_path, monkeypatch):
+    from scripts.batch.planner import load_saved_plan
+    monkeypatch.setattr("scripts.batch.state.STAGING_ROOT", tmp_path)
+    state = BatchState.create("tamper-test")
+    build_update_plan(state, tmp_path)
+    # Tamper with the plan
+    plan_path = state.batch_dir / "update-plan.json"
+    plan_path.write_text('{"batch_id":"tampered","sources":{},"concepts":{},"entities":{},'
+                          '"conflicts":[],"decision_proposals":[],"promotion_candidates":[],"files":[]}',
+                          encoding="utf-8")
+    plan, saved_sha, current_sha = load_saved_plan(state.batch_dir)
+    assert saved_sha != current_sha, "Tampered plan: saved_sha must differ from current_sha"
+
+
+def test_load_saved_plan_no_file_raises(tmp_path, monkeypatch):
+    from scripts.batch.planner import load_saved_plan
+    import pytest
+    with pytest.raises(FileNotFoundError, match="update-plan.json"):
+        load_saved_plan(tmp_path / "nonexistent-batch")

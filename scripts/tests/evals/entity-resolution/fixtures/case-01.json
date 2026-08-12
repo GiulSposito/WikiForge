@@ -1,0 +1,8 @@
+{
+  "description": "Exact name match to existing entity",
+  "mention": {"name": "CI&T", "entity_type": "company"},
+  "aliases_yml": {"ci-and-t": ["CI&T", "CI and T", "CiANDT"]},
+  "wiki_entities": ["ci-and-t"],
+  "expected_action": "existing",
+  "expected_slug": "ci-and-t"
+}

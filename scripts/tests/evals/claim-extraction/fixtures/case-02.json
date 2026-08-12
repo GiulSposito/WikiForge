@@ -1,0 +1,11 @@
+{
+  "description": "Unfaithful extraction - hallucinated deadline",
+  "transcript_excerpt": "Maria: Estamos considerando migrar para Kubernetes, mas ainda não decidimos.",
+  "extracted_claim": {
+    "text": "Foi decidido migrar para Kubernetes até Q2.",
+    "kind": "decision",
+    "locator": {"speaker": "Maria"}
+  },
+  "expected_verdict": "unfaithful",
+  "evaluation_criteria": "The claim asserts a decision was made when the transcript shows it was still under consideration, and adds a deadline not present in the source"
+}

@@ -1,0 +1,7 @@
+{
+  "description": "Real conflict: timeout values directly contradict",
+  "claim_a": {"text": "The API timeout was set to 30 seconds.", "source": "meeting-001"},
+  "claim_b": {"text": "The API timeout was set to 60 seconds.", "source": "meeting-002"},
+  "expected_verdict": "conflict",
+  "conflict_type": "different-data"
+}

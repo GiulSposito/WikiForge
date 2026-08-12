@@ -1,0 +1,8 @@
+{
+  "description": "Person entity: full name normalized to slug",
+  "mention": {"name": "João Silva", "entity_type": "person"},
+  "aliases_yml": {},
+  "wiki_entities": [],
+  "expected_action": "new",
+  "expected_slug": "joao-silva"
+}

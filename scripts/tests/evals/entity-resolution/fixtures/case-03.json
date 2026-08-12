@@ -1,0 +1,8 @@
+{
+  "description": "New entity not in wiki or aliases",
+  "mention": {"name": "Anthropic", "entity_type": "company"},
+  "aliases_yml": {},
+  "wiki_entities": [],
+  "expected_action": "new",
+  "expected_slug": "anthropic"
+}

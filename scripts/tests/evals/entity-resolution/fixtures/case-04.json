@@ -1,0 +1,8 @@
+{
+  "description": "Deferred: ambiguous name with multiple possible matches",
+  "mention": {"name": "Apple", "entity_type": "company"},
+  "aliases_yml": {"apple-inc": ["Apple Inc.", "Apple"], "apple-records": ["Apple Records", "Apple"]},
+  "wiki_entities": ["apple-inc", "apple-records"],
+  "expected_action": "defer",
+  "expected_slug": null
+}

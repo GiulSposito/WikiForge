@@ -88,6 +88,46 @@ def _serialize_frontmatter(fm: dict) -> str:
     return "---\n" + yaml.dump(fm, allow_unicode=True, sort_keys=False) + "---\n"
 
 
+_REGION_BEGIN = "<!-- wikiforge:begin {region} -->"
+_REGION_END = "<!-- wikiforge:end {region} -->"
+
+
+def _replace_region(content: str, region: str, new_body: str) -> str:
+    """Replace managed region content, or append new region if absent."""
+    begin = f"<!-- wikiforge:begin {region} -->"
+    end = f"<!-- wikiforge:end {region} -->"
+    if begin in content and end in content:
+        before = content[: content.index(begin)]
+        after = content[content.index(end) + len(end) :]
+        if new_body.strip():
+            return before + begin + "\n" + new_body + end + after
+        return before.rstrip() + after
+    if new_body.strip():
+        return content.rstrip() + f"\n\n{begin}\n{new_body}{end}\n"
+    return content
+
+
+def _validate_temp(path: "Path") -> "str | None":
+    content = path.read_text(encoding="utf-8")
+    if not content.startswith("---"):
+        return "missing frontmatter"
+    try:
+        parts = content.split("---", 2)
+        yaml.safe_load(parts[1])
+    except Exception as exc:
+        return f"invalid frontmatter YAML: {exc}"
+    return None
+
+
+def _cleanup_temps(temps: "list[tuple[Path, Path]]") -> None:
+    for tmp, _ in temps:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
 def apply_mutation_to_existing_page(
     existing_content: str,
     plan: PageMutationPlan,
@@ -118,33 +158,28 @@ def apply_mutation_to_existing_page(
     if plan.conflicts:
         fm["status"] = "conflict"
 
-    new_content = _serialize_frontmatter(fm) + body
+    new_content = _serialize_frontmatter(fm) + "\n" + body.lstrip("\n")
 
-    # Append new claims section
     if plan.claims_to_add:
-        claims_block = f"\n\n## {L['key_claims']}\n\n"
-        for ca in plan.claims_to_add:
-            claims_block += f"- {ca.text} ([[{ca.source_slug}]], claim `{ca.source_claim_id}`)\n"
-        new_content += claims_block
+        claims_body = f"## {L['key_claims']}\n\n" + "\n".join(
+            f"- {ca.text} ([[{ca.source_slug}]], claim `{ca.source_claim_id}`)"
+            for ca in plan.claims_to_add
+        ) + "\n"
+        new_content = _replace_region(new_content, "claims", claims_body)
 
-    # Append conflicts section
     if plan.conflicts:
-        conflict_block = f"\n\n## {L['contradictions']}\n\n"
-        for conflict in plan.conflicts:
-            conflict_block += (
-                f"- **{conflict.conflict_type}**: "
-                f"{conflict.explanation} "
-                f"(existing: [[{conflict.existing_source or '?'}]], "
-                f"new: [[{conflict.new_source}]])\n"
-            )
-        new_content += conflict_block
+        conflicts_body = f"## {L['contradictions']}\n\n" + "\n".join(
+            f"- **{c.conflict_type}**: {c.explanation} "
+            f"(existing: [[{c.existing_source or '?'}]], new: [[{c.new_source}]])"
+            for c in plan.conflicts
+        ) + "\n"
+        new_content = _replace_region(new_content, "conflicts", conflicts_body)
 
-    # Append open questions
     if plan.proposed_open_questions:
-        oq_block = f"\n\n## {L['open_questions']}\n\n"
-        for oq in plan.proposed_open_questions:
-            oq_block += f"- {oq}\n"
-        new_content += oq_block
+        oq_body = f"## {L['open_questions']}\n\n" + "\n".join(
+            f"- {oq}" for oq in plan.proposed_open_questions
+        ) + "\n"
+        new_content = _replace_region(new_content, "open-questions", oq_body)
 
     return new_content
 
@@ -291,6 +326,12 @@ def _update_sources_yml(
         if source_date:
             entry["source_date"] = source_date
 
+        if hasattr(item, "source_id") and item.source_id:
+            entry["source_id"] = item.source_id
+            entry["revision_id"] = f"sha256:{item.sha256}"
+        if hasattr(item, "previous_revision_sha256") and item.previous_revision_sha256:
+            entry["previous_revision_id"] = f"sha256:{item.previous_revision_sha256}"
+
         data["sources"].append(entry)
 
     tmp = sources_path.with_suffix(".yml.tmp")
@@ -328,6 +369,72 @@ def _append_log_entry(log_path: Path, state: BatchState, plan: UpdatePlan) -> No
 
 
 # ---------------------------------------------------------------------------
+# Provenance persistence
+# ---------------------------------------------------------------------------
+
+def _persist_provenance(
+    state: BatchState,
+    plan: UpdatePlan,
+    vault_root: Path,
+    mode: str = "full",
+) -> None:
+    """Persist extraction JSONs and mutation plans to manifests/provenance/ (git-tracked)."""
+    if mode == "none":
+        return
+    prov_root = vault_root / "manifests" / "provenance"
+
+    if mode == "full":
+        # Copy extraction JSONs
+        extr_dir = prov_root / "extractions"
+        extr_dir.mkdir(parents=True, exist_ok=True)
+        for item in state.items:
+            if item.status == "applied":
+                src = state.batch_dir / "extraction" / f"{item.source_key}.json"
+                if src.exists():
+                    (extr_dir / f"{item.source_key}.json").write_bytes(src.read_bytes())
+
+        # Copy mutation plans
+        mutations_dir = prov_root / "mutations" / state.batch_id
+        mutations_dir.mkdir(parents=True, exist_ok=True)
+        curation_dir = state.batch_dir / "curation"
+        if curation_dir.exists():
+            for f in curation_dir.glob("*.json"):
+                (mutations_dir / f.name).write_bytes(f.read_bytes())
+
+    # Always write batch summary (even in compact mode)
+    batches_dir = prov_root / "batches"
+    batches_dir.mkdir(parents=True, exist_ok=True)
+
+    if mode == "compact":
+        summary = {
+            "batch_id": state.batch_id,
+            "applied_at": date.today().isoformat(),
+            "mode": "compact",
+            "sources": [
+                {"source_key": i.source_key, "sha256": i.sha256}
+                for i in state.items if i.status == "applied"
+            ],
+        }
+    else:
+        summary = {
+            "batch_id": state.batch_id,
+            "applied_at": date.today().isoformat(),
+            "mode": mode,
+            "sources": plan.sources,
+            "concepts": plan.concepts,
+            "entities": plan.entities,
+            "conflicts": plan.conflicts,
+            "models": {
+                "extraction": state.extraction_model,
+                "curation": state.curation_model,
+            },
+        }
+    (batches_dir / f"{state.batch_id}.yml").write_text(
+        yaml.dump(summary, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Main apply
 # ---------------------------------------------------------------------------
 
@@ -337,12 +444,11 @@ def apply_update_plan(
     cfg: BatchIngestConfig,
     vault_root: Path,
 ) -> None:
-    """Apply all mutations in update-plan.json to the wiki."""
+    """Apply all mutations in update-plan.json to the wiki, atomically."""
     from .progress import Progress
 
     today = date.today().isoformat()
 
-    # Optimistic lock check
     if cfg.apply.optimistic_locking:
         stale = check_optimistic_locks(plan, vault_root)
         for stale_path in stale:
@@ -357,11 +463,7 @@ def apply_update_plan(
 
     applicable = [fe for fe in plan.files if fe.get("_status") != "needs-replan"]
     progress = Progress("Apply", total=len(applicable))
-    written: list[str] = []
-    skipped: list[str] = []
-    apply_count = 0
 
-    # Build source_key → [plans] lookup once (avoids O(N²) glob inside the loop)
     curation_dir = state.batch_dir / "curation"
     source_to_plans: dict[str, list[PageMutationPlan]] = {}
     if curation_dir.exists():
@@ -373,81 +475,91 @@ def apply_update_plan(
                 pass
     all_plans = [mp for plans in source_to_plans.values() for mp in plans]
 
-    # Apply concept/entity mutation plans
+    temps: list[tuple[Path, Path]] = []
+    written_source_keys: list[str] = []
+    render_count = 0
+
+    # --- PHASE 1: Render all to temp files ---
     for fe in plan.files:
         if fe.get("_status") == "needs-replan":
-            skipped.append(fe["path"])
             continue
 
         mp_data = fe.get("mutation_plan")
         source_key = fe.get("source_key")
+        target_path = vault_root / fe["path"]
+        target_path.parent.mkdir(parents=True, exist_ok=True)
 
         if mp_data:
-            # This is a concept/entity page
             mp = PageMutationPlan(**mp_data)
-            target_path = vault_root / fe["path"]
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-
             if target_path.exists():
                 existing = target_path.read_text(encoding="utf-8")
-                new_content = apply_mutation_to_existing_page(existing, mp, today, cfg.wiki_language)
+                content = apply_mutation_to_existing_page(existing, mp, today, cfg.wiki_language)
             else:
-                new_content = create_new_page(mp, today, cfg.wiki_language)
-
-            tmp = target_path.with_suffix(".md.tmp")
-            tmp.write_text(new_content, encoding="utf-8")
-            tmp.replace(target_path)
-            written.append(fe["path"])
-            apply_count += 1
+                content = create_new_page(mp, today, cfg.wiki_language)
             n_claims = len(mp.claims_to_add)
             detail = f"{mp.action}, {n_claims} claims"
             if mp.conflicts:
                 detail += f", {len(mp.conflicts)} conflicts"
-            progress.step(apply_count, label=fe["path"].split("/")[-1], detail=detail)
-
         elif source_key:
-            # This is a source page
             norm_path = normalized_dir / f"{source_key}.json"
             if not norm_path.exists():
                 norm_path = extraction_dir / f"{source_key}.json"
             if not norm_path.exists():
                 continue
-
             extraction = SourceExtraction.model_validate_json(
                 norm_path.read_text(encoding="utf-8")
             )
-
             res_path = resolution_dir / f"{source_key}.json"
             resolution_map = {}
             if res_path.exists():
                 resolution_map = json.loads(res_path.read_text(encoding="utf-8"))
-
-            applied_plans = all_plans
-
-            source_page = render_source_page(
+            applied_plans = [mp for mp in all_plans if source_key in (mp.source_keys or [])]
+            content = render_source_page(
                 source_key, extraction, resolution_map, applied_plans,
                 created_at=today, wiki_language=cfg.wiki_language,
             )
+            written_source_keys.append(source_key)
+            detail = "source"
+        else:
+            continue
 
-            target_path = vault_root / fe["path"]
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target_path.with_suffix(".md.tmp")
-            tmp.write_text(source_page, encoding="utf-8")
-            tmp.replace(target_path)
-            written.append(fe["path"])
-            state.update_status(source_key, "applied")
-            apply_count += 1
-            progress.step(apply_count, label=fe["path"].split("/")[-1], detail="source")
+        tmp = target_path.with_suffix(".md.tmp")
+        tmp.write_text(content, encoding="utf-8")
+        temps.append((tmp, target_path))
+        render_count += 1
+        progress.step(render_count, label=fe["path"].split("/")[-1], detail=detail)
 
-    # Update sources.yml in one transaction
+    # --- PHASE 2: Validate all temps ---
+    errors: list[str] = []
+    for tmp, target in temps:
+        err = _validate_temp(tmp)
+        if err:
+            errors.append(f"{target.name}: {err}")
+
+    if errors:
+        _cleanup_temps(temps)
+        raise ValueError(
+            f"Apply aborted — {len(errors)} validation error(s):\n" + "\n".join(errors)
+        )
+
+    # --- PHASE 3: Atomic renames ---
+    for tmp, target in temps:
+        tmp.replace(target)
+
+    # --- PHASE 4: Manifests, log, index (only after all wiki files are committed) ---
+    for source_key in written_source_keys:
+        state.update_status(source_key, "applied")
+
     sources_path = vault_root / "manifests" / "sources.yml"
     _update_sources_yml(sources_path, state, extraction_dir)
 
-    # Append log entry
     log_path = vault_root / "wiki" / "log.md"
     _append_log_entry(log_path, state, plan)
 
-    # Rebuild index
+    # Persist provenance artifacts
+    provenance_mode = getattr(cfg.apply, "provenance_mode", "full")
+    _persist_provenance(state, plan, vault_root, mode=provenance_mode)
+
     rebuild_script = vault_root / "scripts" / "rebuild_index.py"
     if rebuild_script.exists():
         subprocess.run(
@@ -456,7 +568,19 @@ def apply_update_plan(
             check=False,
         )
 
-    progress.done(f"{len(written)} files written")
+    # Build FTS5 search index
+    try:
+        from scripts.build_wiki_index import build_fts_index
+        db_path = build_fts_index(vault_root)
+        con = __import__("sqlite3").connect(db_path)
+        count = con.execute("SELECT COUNT(*) FROM wiki_pages").fetchone()[0]
+        con.close()
+        print(f"  FTS5 search index updated: {count} pages indexed.")
+    except Exception as exc:
+        print(f"  Warning: could not build FTS5 index: {exc}")
+
+    skipped = [fe["path"] for fe in plan.files if fe.get("_status") == "needs-replan"]
+    progress.done(f"{len(temps)} files committed atomically")
     if skipped:
         print(f"  ! Skipped (concurrent modification): {len(skipped)} files")
         for s in skipped:

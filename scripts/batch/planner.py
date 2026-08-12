@@ -11,6 +11,7 @@ Also records:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -29,6 +30,8 @@ class UpdatePlan:
     entities: dict = field(default_factory=lambda: {"create": 0, "update": 0, "defer": 0})
     conflicts: list[str] = field(default_factory=list)
     decision_proposals: list[str] = field(default_factory=list)
+    question_proposals: list[str] = field(default_factory=list)
+    decision_proposals_detail: list[dict] = field(default_factory=list)
     promotion_candidates: list[str] = field(default_factory=list)
     files: list[dict] = field(default_factory=list)  # {path, action, baseline_sha256}
 
@@ -40,6 +43,8 @@ class UpdatePlan:
             "entities": self.entities,
             "conflicts": self.conflicts,
             "decision_proposals": self.decision_proposals,
+            "question_proposals": self.question_proposals,
+            "decision_proposals_detail": self.decision_proposals_detail,
             "promotion_candidates": self.promotion_candidates,
             "files": self.files,
         }
@@ -148,14 +153,53 @@ def build_update_plan(
             except Exception:
                 pass
 
+    # Integrate classifier results if available
+    try:
+        from .classifier import load_classification
+        classification = load_classification(state)
+        if classification:
+            for item in classification.items:
+                if item.proposed_page_type == "decision":
+                    plan.decision_proposals_detail.append(item.model_dump(mode="json"))
+                    plan.decision_proposals.append(
+                        f"{item.proposed_slug}: {item.text[:80]}"
+                    )
+                else:
+                    plan.question_proposals.append(
+                        f"{item.proposed_slug}: {item.text[:80]}"
+                    )
+    except ImportError:
+        pass
+
     # Save update plan
     plan_path = state.batch_dir / "update-plan.json"
     plan_path.write_text(
         json.dumps(plan.to_dict(), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    sha256_path = state.batch_dir / "update-plan.sha256"
+    sha256_path.write_text(
+        hashlib.sha256(plan_path.read_bytes()).hexdigest(),
+        encoding="utf-8",
+    )
 
     return plan
+
+
+def load_saved_plan(batch_dir: Path) -> tuple[UpdatePlan, str, str]:
+    """Load update-plan.json, return (plan, saved_sha, current_sha)."""
+    plan_path = batch_dir / "update-plan.json"
+    sha256_path = batch_dir / "update-plan.sha256"
+    if not plan_path.exists():
+        raise FileNotFoundError("No update-plan.json found. Run 'plan' first.")
+    data = json.loads(plan_path.read_text(encoding="utf-8"))
+    # Filter to known fields to allow loading plans from older versions
+    known_fields = {f.name for f in dataclasses.fields(UpdatePlan)}
+    filtered = {k: v for k, v in data.items() if k in known_fields}
+    plan = UpdatePlan(**filtered)
+    saved_sha = sha256_path.read_text(encoding="utf-8").strip() if sha256_path.exists() else ""
+    current_sha = hashlib.sha256(plan_path.read_bytes()).hexdigest()
+    return plan, saved_sha, current_sha
 
 
 def print_plan_summary(plan: UpdatePlan) -> None:
@@ -187,6 +231,13 @@ def print_plan_summary(plan: UpdatePlan) -> None:
         for d in plan.decision_proposals:
             print(f"  → {d}")
         print()
+    if plan.question_proposals:
+        print(f"{len(plan.question_proposals)} question proposals:")
+        for q in plan.question_proposals:
+            print(f"  ? {q}")
+        print()
+    if plan.decision_proposals_detail:
+        print(f"  ({len(plan.decision_proposals_detail)} decision proposals with full detail in update-plan.json)")
     create_count = sum(1 for f in plan.files if f["action"] == "create")
     update_count = sum(1 for f in plan.files if f["action"] == "update")
     print(f"Estimated files:")

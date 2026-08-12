@@ -151,7 +151,8 @@ def build_curation_requests(
                 },
             },
             "_meta": {"slug": group.slug, "page_type": group.page_type,
-                      "is_new": not bool(group.current_content)},
+                      "is_new": not bool(group.current_content),
+                      "source_keys": group.source_keys},
         })
 
     return requests
@@ -216,6 +217,7 @@ def run_curation_batch(
             raw = result.result.message.content[0].text
             try:
                 plan = PageMutationPlan.model_validate_json(raw)
+                plan.source_keys = slug_map.get(result.custom_id, {}).get("source_keys", [])
                 out = curation_dir / f"{plan.page_type}_{plan.slug}.json"
                 out.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
                 plans.append(plan)
@@ -275,6 +277,7 @@ def _run_curation_sync_sdk(
                 progress.fail(label, "no structured output in response")
                 continue
             plan = PageMutationPlan.model_validate_json(raw)
+            plan.source_keys = list(req.get("_meta", {}).get("source_keys", []))
             out = curation_dir / f"{plan.page_type}_{plan.slug}.json"
             out.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
             plans.append(plan)
@@ -328,5 +331,6 @@ def _offline_curation(
                 slug=group.slug,
                 title=group.title,
                 claims_to_add=claim_additions,
+                source_keys=group.source_keys,
             ))
     return plans

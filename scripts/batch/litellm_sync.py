@@ -47,7 +47,7 @@ def _litellm_call(
     except ImportError as exc:
         raise ImportError(
             "litellm is required for provider: litellm. "
-            "Install with: pip install 'mywikillm[litellm]' or pip install litellm"
+            "Install with: pip install 'wikiforge[litellm]' or pip install litellm"
         ) from exc
 
     messages = [

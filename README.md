@@ -1,15 +1,15 @@
-# LLM Wiki Vault
+# WikiForge
 
-A knowledge operating system built on the [Karpathy LLM Wiki pattern](https://karpathy.bearblog.dev/new-blog-post/). Raw source material is compiled by **Claude Code** into a structured, interlinked, versioned Markdown knowledge base. **Obsidian** is the human reading interface. **Git** is the audit ledger.
+A knowledge operating system built on the [Karpathy LLM Wiki pattern](https://karpathy.bearblog.dev/new-blog-post/). Raw source material — transcripts, papers, articles, slides — is compiled by **Claude Code** into a structured, interlinked, versioned Markdown knowledge base. **Obsidian** is the human reading interface. **Git** is the audit ledger.
 
-Instead of retrieval-at-query-time (traditional RAG), knowledge is compiled once per ingestion into wiki pages that accumulate, refine, and cross-reference over time. The wiki itself is the primary artifact.
+Instead of retrieval-at-query-time (RAG), knowledge is compiled once per ingestion into wiki pages that accumulate, refine, and cross-reference over time. The wiki itself is the primary artifact.
 
 ---
 
 ## Prerequisites
 
-- [Claude Code](https://claude.ai/code) — the knowledge compiler
-- [Obsidian](https://obsidian.md) — open `llmwiki/` as a vault for navigation and reading
+- [Claude Code](https://claude.ai/code) — the knowledge compiler (required)
+- [Obsidian](https://obsidian.md) — open the vault directory for navigation and reading (optional but recommended)
 - Git — version control and audit trail
 - Python 3.11+ — for the batch ingest pipeline and validation scripts
 - Anthropic API key — set in `.env` (see `.env.example`)
@@ -19,116 +19,108 @@ Instead of retrieval-at-query-time (traditional RAG), knowledge is compiled once
 ## Installation
 
 ```bash
-git clone <repo-url> llmwiki
-cd llmwiki
+git clone <repo-url> wikiforge
+cd wikiforge
 
-# Install Python dependencies (required for batch ingest and validation scripts)
+# Install the WikiForge CLI and all Python dependencies
 pip install -e .
 
-# Optional: add LiteLLM proxy support
+# Optional: add LiteLLM proxy support (alternative to Anthropic direct)
 # pip install -e ".[litellm]"
 
-# Configure API credentials
+# Configure your Anthropic API key
 cp .env.example .env
-# Edit .env and add your ANTHROPIC_API_KEY
+# Edit .env and set ANTHROPIC_API_KEY=sk-ant-...
 
-# Open in Obsidian: File → Open Vault → select the llmwiki/ directory
-# Open in Claude Code: claude (from the llmwiki/ directory)
+# Verify the CLI is available
+wikiforge --help
 ```
+
+After installation, open the vault:
+
+- **Obsidian**: File → Open Vault → select the `wikiforge/` directory
+- **Claude Code**: run `claude` from the vault root
 
 ---
 
-## Directory Structure
+## The `wikiforge` CLI
+
+The `wikiforge` command drives the batch ingestion pipeline — the automated path for processing large collections of sources (meeting transcripts, paper sets, etc.).
+
+> For single-source ingestion, use the Claude Code slash commands instead (see [Slash Commands](#slash-commands) below).
+
+### Batch pipeline subcommands
 
 ```
-llmwiki/
-  CLAUDE.md                        ← operational constitution — read before every session
-  README.md                        ← this file
-  .env.example                     ← environment variable template (copy to .env)
-  pyproject.toml                   ← Python package definition and dependencies
+wikiforge scan      <directory>                    # discover + fingerprint sources
+wikiforge submit    <staging/batch>                # extract via Anthropic Batch API or LiteLLM
+wikiforge status    <staging/batch>                # check async extraction status
+wikiforge collect   <staging/batch>                # retrieve async extraction results
+wikiforge normalize <staging/batch>                # normalize, dedup, alias resolution
+wikiforge resolve   <staging/batch>                # map mentions → canonical wiki slugs
+wikiforge curate    <staging/batch>                # produce per-page mutation plans (Sonnet)
+wikiforge classify  <staging/batch>                # identify decisions + questions (v0.4)
+wikiforge plan      <staging/batch>                # dry-run: show full update plan
+wikiforge apply     <staging/batch> --plan-confirmed   # write to wiki/ (irreversible gate)
+wikiforge resume    <staging/batch>                # auto-detect and run the next step
+wikiforge run       <directory>                    # end-to-end: scan → plan (no apply)
+wikiforge explain   <wiki/page.md> [--claim TEXT]  # trace provenance of a page
+wikiforge models                                   # check model configuration
+```
 
-  raw/                             ← SOURCE MATERIAL — IMMUTABLE
-    articles/                      ← web articles, blog posts
-    papers/                        ← academic papers, PDFs
-    slides/                        ← presentation decks
-    transcripts/                   ← meeting and audio transcripts
-    repos/                         ← repository snapshots, data catalogs
-    images/                        ← visual source material
-    web-clippings/                 ← saved web pages
+### Common workflows
 
-  wiki/                            ← COMPILED KNOWLEDGE — LLM-maintained
-    index.md                       ← navigable index of all pages by type
-    log.md                         ← append-only ingestion changelog
-    overview.md                    ← vault conventions and domain overview
-    dashboard.md                   ← Dataview queries (needs-review, conflicts, recent)
-    sources/                       ← one page per ingested source document
-    entities/                      ← companies, people, products, tools
-    concepts/                      ← definitions, mechanisms, frameworks
-    projects/                      ← ongoing or historical projects
-    patterns/                      ← recurring solutions to recurring problems
-    decisions/                     ← ADRs and recorded design decisions
-    synthesis/                     ← interpretive arguments across multiple sources
-    comparisons/                   ← structured comparisons between two or more things
-    questions/                     ← open questions, unknowns, hypotheses
+**Ingest a directory of transcripts in one command:**
 
-  maps/                            ← VISUAL REPRESENTATIONS
-    canvas/                        ← Obsidian Canvas (.canvas JSON)
-    excalidraw/                    ← Excalidraw diagrams
-    mermaid/                       ← Mermaid source files
+```bash
+wikiforge run raw/transcripts/
+# reviews output, then confirm apply:
+wikiforge apply staging/<batch-id>/ --plan-confirmed
+```
 
-  outputs/                         ← DERIVED ARTIFACTS
-    reports/                       ← lint reports, health checks
-    briefings/                     ← written briefings for human consumption
-    presentations/                 ← slide decks or structured exports
+**Step through the pipeline manually:**
 
-  staging/                         ← BATCH INGEST ARTIFACTS (gitignored)
-    <batch-id>/                    ← one subdirectory per batch run
-      extraction/                  ← raw LLM extraction results
-      curation/                    ← per-page mutation plans
+```bash
+wikiforge scan raw/transcripts/
+wikiforge submit staging/<batch-id>/
+wikiforge status staging/<batch-id>/        # wait for async extraction
+wikiforge collect staging/<batch-id>/
+wikiforge normalize staging/<batch-id>/
+wikiforge resolve staging/<batch-id>/
+wikiforge curate staging/<batch-id>/
+wikiforge classify staging/<batch-id>/     # find decisions and open questions
+wikiforge plan staging/<batch-id>/         # review the plan
+wikiforge apply staging/<batch-id>/ --plan-confirmed
+```
 
-  scripts/                         ← DETERMINISTIC VALIDATION (Python, no LLM)
-    wiki_lint.py                   ← runs all checks in parallel (recommended)
-    validate_frontmatter.py        ← checks required frontmatter fields and values
-    validate_links.py              ← checks all [[wikilinks]] resolve to existing pages
-    find_orphans.py                ← lists pages with no inbound links
-    rebuild_index.py               ← regenerates wiki/index.md from frontmatter
-    batch_ingest.py                ← CLI for the batch ingestion pipeline
-    batch/                         ← batch pipeline modules
+**Trace where a wiki page's content came from:**
 
-  manifests/                       ← TAXONOMY AND REGISTRIES
-    taxonomy.yml                   ← allowed types, statuses, domains, tag prefixes
-    aliases.yml                    ← global aliases for entities and concepts
-    sources.yml                    ← registry of all ingested sources (dedup guard)
-    batch-ingest.yml               ← batch pipeline configuration (provider, models, quality)
-    query-routing.yml              ← topic-to-page routing for fast queries
+```bash
+wikiforge explain wiki/concepts/oauth.md
+wikiforge explain wiki/concepts/oauth.md --claim "OAuth 2.0"
+```
 
-  .claude/
-    skills/                        ← slash commands for Claude Code
-      wiki-ingest/
-      wiki-ingest-batch/
-      wiki-query/
-      wiki-lint/
-      wiki-reset/
-      wiki-review/
-      wiki-map/
-      concept-synthesis/
-    agents/                        ← specialized subagents invoked during operations
-      source-reader.md
-      concept-curator.md
-      entity-curator.md
-      contradiction-reviewer.md
-      wiki-linter.md
+**Check model configuration (LiteLLM proxy environments):**
+
+```bash
+wikiforge models
+```
+
+**Resume an interrupted batch:**
+
+```bash
+wikiforge resume staging/<batch-id>/
 ```
 
 ---
 
 ## Slash Commands
 
-All primary operations are invoked as slash commands inside Claude Code.
+All primary single-source operations are invoked as slash commands inside Claude Code.
 
 ### `/wiki-ingest <path-or-url>`
 
-Ingests a source document into the wiki. Accepts a file path under `raw/` or a URL.
+Ingests a single source document into the wiki.
 
 **What it does:**
 
@@ -152,44 +144,45 @@ Ingests a source document into the wiki. Accepts a file path under `raw/` or a U
 /wiki-ingest https://example.com/article
 ```
 
-**After ingesting, always review before committing:**
+**After ingesting (git versioning — optional):**
 
 ```bash
 git diff --stat
-git diff
-python scripts/validate_frontmatter.py
-python scripts/validate_links.py
 git add wiki/ manifests/
 git commit -m "Ingest: <source title>"
 ```
+
+> Validation (frontmatter, links, orphans) runs automatically as the final step of `/wiki-ingest`.
+> For a full semantic health check run `/wiki-lint`.
 
 ---
 
 ### `/wiki-ingest-batch <directory>`
 
-Ingests an entire directory of source documents in a single pipeline run. Designed for bulk imports of transcripts, meeting recordings, or document collections.
+Ingests an entire directory of source documents. Delegates to `wikiforge run` via Claude Code.
 
 **What it does:**
 
-The pipeline runs in seven sequential steps — only the final `apply` step writes to `wiki/`:
+The pipeline runs in sequential steps — only the final `apply` step writes to `wiki/`:
 
 | Step | What happens |
 |------|-------------|
-| **Scan** | Discovers files, deduplicates against `manifests/sources.yml`, creates a batch ID |
-| **Submit** | Runs LLM extraction on all sources (Anthropic Batch API async, or LiteLLM sync) |
-| **Collect** | Retrieves async extraction results (async path only) |
+| **Scan** | Discovers files, deduplicates against `manifests/sources.yml` |
+| **Submit** | Runs LLM extraction on all sources (Anthropic Batch API or LiteLLM) |
+| **Collect** | Retrieves async extraction results |
 | **Normalize** | Unicode normalization, deduplication, alias lookup |
 | **Resolve** | Maps entity/concept mentions to canonical wiki page slugs |
-| **Curate** | Groups evidence by target page; one model call per page, not per source |
-| **Plan** | Dry-run: shows what will be created, updated, or flagged — no files written |
-| **Apply** | Writes source, concept, and entity pages; updates `manifests/sources.yml`, `wiki/log.md`, `wiki/index.md` |
+| **Curate** | Groups evidence by target page; one Sonnet call per page |
+| **Classify** | Identifies decisions and open questions in extraction output |
+| **Plan** | Dry-run: shows what will be created, updated, or flagged |
+| **Apply** | Writes source, concept, and entity pages; updates `manifests/`, `wiki/log.md`, `wiki/index.md` |
 
 The user must review the plan and confirm before `apply` runs. No wiki files are written before that gate.
 
 **Configuration** (`manifests/batch-ingest.yml`):
 
-- `provider: anthropic` (default) — uses the Anthropic Message Batches API (async, 50% cost reduction)
-- `provider: litellm` — uses synchronous LiteLLM calls; supports any compatible provider
+- `provider: anthropic` (default) — Anthropic Message Batches API (50% cost reduction)
+- `provider: litellm` — synchronous LiteLLM calls; supports any compatible provider
 
 **Example:**
 
@@ -197,38 +190,21 @@ The user must review the plan and confirm before `apply` runs. No wiki files are
 /wiki-ingest-batch raw/transcripts/
 ```
 
-**After batch ingest:**
-
-```bash
-git diff --stat
-python scripts/wiki_lint.py
-git add wiki/ manifests/
-git commit -m "Batch ingest: <description>"
-```
-
-**Safety invariants:**
-
-- `raw/` is never modified
-- `staging/` artifacts are gitignored — no intermediate state in version control
-- No git commits are made automatically
-- Conflicts are never silently resolved
-- Deferred resolutions (ambiguous entity mentions) never auto-create pages
-
 ---
 
 ### `/wiki-query <question>`
 
-Answers a natural language question from the compiled wiki — not from raw sources.
+Answers a natural language question from the compiled wiki.
 
 **What it does:**
 
-1. Reads `wiki/index.md` and `wiki/overview.md` to orient in the knowledge graph
-2. Identifies the most relevant concept, entity, synthesis, and source pages
-3. Reads identified pages in full; follows wikilinks up to two hops for additional context
-4. Composes a cited answer — every factual claim attributed to a specific wiki page
-5. Rates answer confidence: `high` (multiple corroborating sources) / `medium` / `low`
-6. Flags what the wiki does NOT cover and suggests which raw sources to ingest to fill the gap
-7. Proposes creating a `wiki/synthesis/` or `wiki/questions/` page if the answer reveals a reusable insight
+1. Checks `manifests/query-routing.yml` for cached topic routing
+2. If available, uses the SQLite FTS5 index (`manifests/wiki-index.db`) for fast candidate retrieval
+3. Falls back to reading `wiki/index.md` if neither is available
+4. Reads the most relevant pages in full; follows wikilinks up to two hops
+5. Composes a cited answer — every claim attributed to a specific wiki page
+6. Rates answer confidence: `high` / `medium` / `low`
+7. Flags what the wiki does NOT cover and suggests which raw sources to ingest
 
 **Example:**
 
@@ -250,15 +226,12 @@ Runs a full structural health check on the wiki.
 | Dead links | `[[wikilinks]]` pointing to non-existent pages |
 | Orphan pages | Pages with zero inbound links |
 | Duplicate aliases | Same alias appearing in two different pages |
-| Near-duplicate concepts | Pages with very similar names or content |
-| Missing frontmatter | Any required field absent (`type`, `status`, `confidence`, `created`, `updated`, `sources`, `aliases`, `tags`) |
+| Missing frontmatter | Any required field absent |
 | Unsourced pages | Concept or entity pages with `sources: []` |
 | Unresolved conflicts | Pages with `status: conflict` older than 14 days |
-| Stale needs-review | Pages with `status: needs-review` older than 30 days |
 | Index gaps | Pages in `wiki/` not listed in `wiki/index.md` |
-| Log gaps | Sources in `manifests/sources.yml` with no `wiki/log.md` entry |
 
-**Output:** saves a full report to `outputs/reports/wiki-lint-YYYY-MM-DD.md`. Does not auto-fix — only reports.
+**Output:** saves a full report to `outputs/reports/wiki-lint-YYYY-MM-DD.md`.
 
 ```bash
 /wiki-lint
@@ -266,18 +239,17 @@ Runs a full structural health check on the wiki.
 
 ---
 
-### `/concept-synthesis <topic>`
+### `/concept-synthesis <slug>`
 
-Performs a synthesis pass on a concept page that has accumulated many sources and become fragmented.
+Synthesis pass on a fragmented concept page that has accumulated many sources.
 
 **What it does:**
 
-1. Reads the target concept page and all pages in its `sources:` list
-2. Reads all wiki pages that link to it (backlinks)
-3. Identifies consensus definition, competing definitions, key distinctions, use cases, trade-offs, and unresolved contradictions
-4. Rewrites the concept page with improved structure — preserving all source citations and keeping contradictions visible
-5. Sets `status: active` after synthesis
-6. Reports sources used, contradictions preserved, and open questions remaining
+1. Reads the target concept page and all its source pages
+2. Reads all pages that link to it (backlinks)
+3. Rewrites the concept page with improved structure — consensus definition, competing views, trade-offs, contradictions
+4. Sets `status: active` after synthesis
+5. Preserves all source citations
 
 **Example:**
 
@@ -289,19 +261,11 @@ Performs a synthesis pass on a concept page that has accumulated many sources an
 
 ### `/wiki-review <path-or-topic>`
 
-Supervised ingestion for strategic, sensitive, or high-stakes documents — RFPs, proposals, confidential materials, or any source where automated ingestion without human review would be inappropriate.
+Supervised ingestion for strategic, sensitive, or high-stakes documents. Every destructive step requires explicit user approval before proceeding.
 
-**What it does:**
-
-Unlike `/wiki-ingest`, every destructive step requires explicit user approval before proceeding. The workflow has two mandatory gates:
-
-1. Reads the document and invokes the `source-reader` subagent to extract entities, concepts, relations, projects, decisions, and standards
-2. **Gate 1** — presents the extraction to the user and asks for confirmation before continuing
-3. Computes a full diff of all files that would be created or modified (source page, concept/entity pages, `wiki/index.md`, `wiki/log.md`, `manifests/sources.yml`)
-4. **Gate 2** — presents the complete diff and asks for confirmation before writing any file
-5. Applies all approved changes
-6. Runs `validate_frontmatter.py` and `validate_links.py` — reports errors without silently ignoring them
-7. Reports pages created/updated and suggests a commit message (does not run git)
+**Two mandatory gates:**
+1. Presents extraction output to the user before writing anything
+2. Presents the complete file diff and asks for confirmation before applying
 
 **Example:**
 
@@ -314,22 +278,15 @@ Unlike `/wiki-ingest`, every destructive step requires explicit user approval be
 
 ### `/wiki-map <topic>`
 
-Generates a visual map of a domain, concept cluster, or set of wiki pages. Saves the result to `maps/` and links it from the relevant wiki page.
+Generates a visual map of a domain or concept cluster. Saves to `maps/` and links from the relevant wiki page.
 
-**What it does:**
-
-1. Discovers all pages related to the topic via `wiki/index.md`, filename/alias matching, and one-hop wikilink traversal
-2. Reads each candidate page to understand relationships, type, status, and confidence
-3. Chooses the output format based on the nature of the request:
+**Output formats:**
 
 | Format | When chosen |
 |--------|------------|
 | **Canvas** (`.canvas`) | Knowledge navigation, organic clusters, Obsidian browsing |
-| **Mermaid** (`.md`) | Architecture, dependencies, hierarchies, formal flow |
-| **Excalidraw** (`.excalidraw.md`) | Visual communication, presentations, external audiences |
-
-4. Generates the map using the appropriate skill and saves it to `maps/<format>/<topic-slug>.<ext>`
-5. Links the map from `wiki/concepts/<topic>.md`, `wiki/entities/<topic>.md`, or `wiki/index.md`
+| **Mermaid** (`.md`) | Architecture, dependencies, formal flow |
+| **Excalidraw** (`.excalidraw.md`) | Visual communication, external audiences |
 
 **Example:**
 
@@ -338,32 +295,13 @@ Generates a visual map of a domain, concept cluster, or set of wiki pages. Saves
 /wiki-map openai-ecosystem
 ```
 
-**After generating:**
-- Canvas → open in Obsidian for interactive navigation
-- Mermaid → render with any Mermaid-compatible viewer or the Obsidian Mermaid plugin
-- Excalidraw → open in Obsidian with the Excalidraw plugin, or at excalidraw.com
-
 ---
 
 ### `/wiki-reset`
 
-Wipes all ingested content and resets the vault to a blank starting state. Use when you want to re-ingest from scratch — for example after changing the ingestion strategy, taxonomy, or source selection.
+Wipes all ingested content and resets the vault to a blank starting state. **Confirmation required** — shows an exact inventory of files that will be deleted before doing anything.
 
-**What it deletes:**
-
-All pages under `wiki/sources/`, `wiki/entities/`, `wiki/concepts/`, `wiki/projects/`, `wiki/patterns/`, `wiki/decisions/`, `wiki/synthesis/`, `wiki/comparisons/`, `wiki/questions/`, and `wiki/data-dictionary/`. Also clears `outputs/reports/`, `outputs/briefings/`, `outputs/presentations/`, all files in `maps/`, and `staging/` artifacts.
-
-**What it resets to blank templates:**
-
-`wiki/index.md`, `wiki/log.md`, `manifests/sources.yml`, `manifests/aliases.yml`, `manifests/query-routing.yml`.
-
-**What is never touched:**
-
-- `raw/` — the immutable audit layer is always preserved
-- `wiki/overview.md`, `wiki/dashboard.md` — vault structure pages, not ingested content
-- `manifests/taxonomy.yml`, `manifests/batch-ingest.yml` — configuration, not state
-
-**Confirmation required:** the command shows an exact inventory of files that will be deleted and requires explicit confirmation before doing anything. If you cancel, nothing is modified.
+**What it preserves:** `raw/`, `wiki/overview.md`, `wiki/dashboard.md`, `manifests/taxonomy.yml`, `manifests/batch-ingest.yml`.
 
 ```bash
 /wiki-reset
@@ -371,19 +309,176 @@ All pages under `wiki/sources/`, `wiki/entities/`, `wiki/concepts/`, `wiki/proje
 
 ---
 
-## Subagents
+## Typical Workflow
 
-Subagents are specialized roles invoked automatically by the main skills. They are defined in `.claude/agents/` and keep the main context clean by handling focused tasks.
+### Ingesting a single source
 
-| Agent | Invoked by | Role |
-|-------|-----------|------|
-| `source-reader` | `/wiki-ingest` (Step 2) | Reads a raw document and extracts claims, entities, concepts, quotes, and contradictions — no interpretation |
-| `concept-curator` | `/wiki-ingest` (Step 5) | Creates or updates concept pages; prevents duplicates by checking aliases; flags conflicts instead of resolving them |
-| `entity-curator` | `/wiki-ingest` (Step 4) | Creates or updates entity pages (companies, people, products, tools); preserves conflicting facts with their sources |
-| `contradiction-reviewer` | `/wiki-ingest` (Step 7) | Compares new claims against existing wiki pages; classifies conflicts by type; never picks a winner |
-| `wiki-linter` | `/wiki-lint` | Performs the full structural scan and produces the JSON + Markdown report |
+```bash
+# 1. Drop source into raw/
+cp paper.pdf raw/papers/
 
-Subagents are not invoked directly by the user. They are orchestrated by the skills.
+# 2. Open Claude Code from the vault root
+claude
+
+# 3. Ingest
+/wiki-ingest raw/papers/paper.pdf
+
+# 4. Commit (optional — only if tracking the wiki with git)
+git diff --stat
+git add wiki/ manifests/
+git commit -m "Ingest: Paper Title"
+```
+
+### Ingesting a directory in bulk
+
+```bash
+# 1. Drop files into raw/
+cp meeting-*.md raw/transcripts/
+
+# 2. Option A — via Claude Code
+claude
+/wiki-ingest-batch raw/transcripts/
+
+# 2. Option B — via CLI directly
+wikiforge run raw/transcripts/
+# review the plan output, then:
+wikiforge apply staging/<batch-id>/ --plan-confirmed
+
+# 3. Health check
+# Option A (Claude Code): /wiki-lint runs automatically at the end of /wiki-ingest-batch
+# Option B (CLI only — after wikiforge apply):
+python scripts/wiki_lint.py
+
+# 4. Commit (optional — only if tracking the wiki with git)
+git add wiki/ manifests/
+git commit -m "Batch ingest: weekly meetings"
+```
+
+### Querying the wiki
+
+```bash
+claude
+/wiki-query "How does the automation engine decide what to auto-approve?"
+```
+
+### Periodic health check
+
+```bash
+claude
+/wiki-lint
+
+# Review the report
+cat outputs/reports/wiki-lint-$(date +%Y-%m-%d).md
+```
+
+---
+
+## Directory Structure
+
+```
+wikiforge/
+  CLAUDE.md                         ← operational constitution — read before every session
+  README.md                         ← this file
+  .env.example                      ← environment variable template (copy to .env)
+  pyproject.toml                    ← Python package (wikiforge CLI entry point)
+  .wikiforge.yml                    ← vault configuration (vault_root, engine_version)
+
+  raw/                              ← SOURCE MATERIAL — IMMUTABLE
+    articles/                       ← web articles, blog posts
+    papers/                         ← academic papers, PDFs
+    slides/                         ← presentation decks
+    transcripts/                    ← meeting and audio transcripts
+    repos/                          ← repository snapshots, data catalogs
+    images/                         ← visual source material
+    web-clippings/                  ← saved web pages
+
+  wiki/                             ← COMPILED KNOWLEDGE — LLM-maintained
+    index.md                        ← navigable index of all pages by type
+    log.md                          ← append-only ingestion changelog
+    overview.md                     ← vault conventions and domain overview
+    dashboard.md                    ← Dataview queries (needs-review, conflicts, recent)
+    sources/                        ← one page per ingested source document
+    entities/                       ← companies, people, products, tools
+    concepts/                       ← definitions, mechanisms, frameworks
+    projects/                       ← ongoing or historical projects
+    patterns/                       ← recurring solutions to recurring problems
+    decisions/                      ← ADRs and recorded design decisions
+    synthesis/                      ← interpretive arguments across multiple sources
+    comparisons/                    ← structured comparisons between two or more things
+    questions/                      ← open questions, unknowns, hypotheses
+
+  maps/                             ← VISUAL REPRESENTATIONS
+    canvas/                         ← Obsidian Canvas (.canvas JSON)
+    excalidraw/                     ← Excalidraw diagrams
+    mermaid/                        ← Mermaid source files
+
+  outputs/                          ← DERIVED ARTIFACTS
+    reports/                        ← lint reports, health checks
+    briefings/                      ← written briefings for human consumption
+    presentations/                  ← slide decks or structured exports
+
+  staging/                          ← BATCH INGEST ARTIFACTS (gitignored)
+    <batch-id>/                     ← one subdirectory per batch run
+      manifest.yml                  ← BatchState — tracks all items and their status
+      extraction/                   ← raw LLM extraction results (SourceExtraction JSON)
+      normalized/                   ← normalized extraction results
+      resolution/                   ← ResolutionDecision JSON per source
+      grouped/                      ← evidence groups per target page
+      curation/                     ← PageMutationPlan JSON per page
+      classify/                     ← HighValueClaim results (decisions + questions)
+      update-plan.json              ← merged UpdatePlan — dry-run output
+
+  scripts/                          ← DETERMINISTIC SCRIPTS (Python, no LLM)
+    batch_ingest.py                 ← CLI entry point (also installed as `wikiforge`)
+    build_wiki_index.py             ← builds SQLite FTS5 search index
+    wiki_lint.py                    ← runs all checks in parallel
+    validate_frontmatter.py         ← checks required frontmatter fields
+    validate_links.py               ← checks [[wikilinks]] resolve
+    find_orphans.py                 ← pages with no inbound links
+    rebuild_index.py                ← regenerates wiki/index.md
+    convert_to_md.py                ← convert PDF/DOCX to Markdown before ingest
+    batch/                          ← pipeline modules
+      scanner.py                    ← file discovery, SHA256, dedup
+      extractor.py                  ← build extraction requests
+      anthropic_batch.py            ← Anthropic Message Batches API
+      litellm_sync.py               ← synchronous LiteLLM adapter
+      normalizer.py                 ← normalization and alias resolution
+      resolver.py                   ← mention → slug resolution
+      grouper.py                    ← group evidence by target page
+      curator.py                    ← curation batch (Sonnet)
+      classifier.py                 ← high-value claim classification (v0.4)
+      planner.py                    ← merge mutation plans into UpdatePlan
+      writer.py                     ← ONLY module that writes to wiki/
+      qa.py                         ← pre-apply QA checks
+
+  manifests/                        ← TAXONOMY AND REGISTRIES
+    taxonomy.yml                    ← allowed types, statuses, domains, tag prefixes
+    aliases.yml                     ← global aliases for entities and concepts
+    sources.yml                     ← registry of all ingested sources (dedup guard)
+    batch-ingest.yml                ← batch pipeline config (provider, models, quality)
+    query-routing.yml               ← topic-to-page routing for fast queries
+    wiki-index.db                   ← SQLite FTS5 search index (gitignored, auto-generated)
+    provenance/
+      extractions/                  ← extraction JSON per source (kept for explain)
+      mutations/                    ← mutation plans per batch (kept for audit)
+      batches/                      ← batch summary YAML per apply run
+
+  .claude/
+    skills/                         ← slash commands
+      wiki-ingest/
+      wiki-ingest-batch/
+      wiki-query/
+      wiki-lint/
+      wiki-reset/
+      wiki-ref/
+      concept-synthesis/
+    agents/                         ← specialized subagents
+      source-reader.md
+      concept-curator.md
+      entity-curator.md
+      contradiction-reviewer.md
+      wiki-linter.md
+```
 
 ---
 
@@ -418,12 +513,12 @@ tags: []               # domain and topic tags (see taxonomy.yml)
 | `comparison` | `wiki/comparisons/` | Structured comparison between two or more things |
 | `question` | `wiki/questions/` | An open question, unknown, or hypothesis |
 
-### Status Values
+### Status Workflow
 
 | Status | Meaning |
 |--------|---------|
 | `draft` | Freshly created, not yet reviewed |
-| `active` | Reviewed and current |
+| `active` | Reviewed and current (requires 2+ sources) |
 | `needs-review` | Outdated or flagged for update |
 | `deprecated` | No longer relevant — kept for history |
 | `conflict` | Contains an unresolved contradiction |
@@ -447,134 +542,47 @@ All internal references use Obsidian wikilink syntax:
 [[slug|Display Text]]        # link with custom display text
 ```
 
-Slugs are always lowercase, hyphen-separated (kebab-case), no special characters, derived from the page title:
+Slugs are lowercase, hyphen-separated (kebab-case), no special characters:
 
 ```
 "Retrieval-Augmented Generation"  →  retrieval-augmented-generation
-"OpenAI GPT-4 Technical Report"  →  openai-gpt4-technical-report
+"OAuth 2.0"                       →  oauth-2-0
 ```
 
-Never use bare URLs inside wiki pages. Always create a `wiki/sources/<slug>.md` and link to that instead.
+Never use bare URLs inside wiki pages — always create a `wiki/sources/<slug>.md` and link to it.
 
 ---
 
 ## Validation Scripts
 
-These scripts are deterministic (no LLM) and can run independently of Claude Code.
+> Inside Claude Code, use `/wiki-lint` — it runs all scripts below plus semantic checks and saves a full report to `outputs/reports/`. The scripts below are for direct CLI use or CI pipelines.
+
+Run after every ingest and before committing:
 
 ```bash
-# Run all checks in parallel — recommended shortcut
+# Run all checks in parallel — recommended
 python scripts/wiki_lint.py
 
-# Or run each check individually:
+# Individual checks:
+python scripts/validate_frontmatter.py    # required fields, valid taxonomy values
+python scripts/validate_links.py          # [[wikilinks]] resolve to existing pages
+python scripts/find_orphans.py            # pages with no inbound links
+python scripts/rebuild_index.py           # regenerate wiki/index.md
 
-# Check all pages for required frontmatter fields and valid taxonomy values
-python scripts/validate_frontmatter.py
-
-# Check all [[wikilinks]] resolve to existing pages
-python scripts/validate_links.py
-
-# List all pages with no inbound links (orphans)
-python scripts/find_orphans.py
-
-# Regenerate wiki/index.md from frontmatter (run after batch edits)
-python scripts/rebuild_index.py
-```
-
-Run these after every ingest batch and before committing.
-
----
-
-## Typical Workflow
-
-### Ingesting a new source
-
-```bash
-# 1. Drop source into the appropriate raw/ subdirectory
-cp paper.pdf raw/papers/
-cp transcript.md raw/transcripts/
-
-# 2. Start Claude Code from the vault root
-claude
-
-# 3. Ingest
-/wiki-ingest raw/papers/paper.pdf
-
-# 4. Review what was created
-git diff --stat
-git diff
-
-# 5. Run deterministic checks
-python scripts/validate_frontmatter.py
-python scripts/validate_links.py
-
-# 6. Commit
-git add wiki/ manifests/
-git commit -m "Ingest: Paper Title"
-```
-
-### Ingesting a directory in bulk
-
-```bash
-# 1. Drop source files into raw/ subdirectories
-cp meeting-*.md raw/transcripts/
-
-# 2. Start Claude Code
-claude
-
-# 3. Run batch ingest
-/wiki-ingest-batch raw/transcripts/
-
-# 4. Review the plan (shown automatically), then confirm apply
-
-# 5. Review and commit
-git diff --stat
-python scripts/wiki_lint.py
-git add wiki/ manifests/
-git commit -m "Batch ingest: weekly meetings"
-```
-
-### Querying the wiki
-
-```bash
-# Open Claude Code from the vault root
-claude
-
-# Ask any question — Claude reads the wiki, not raw sources
-/wiki-query "How does the automation engine decide what to auto-approve?"
-```
-
-### Periodic health check
-
-```bash
-claude
-/wiki-lint
-
-# Review the report
-cat outputs/reports/wiki-lint-$(date +%Y-%m-%d).md
-
-# Fix issues, then validate
-python scripts/validate_frontmatter.py
-python scripts/validate_links.py
-```
-
-### Synthesizing a fragmented concept
-
-```bash
-claude
-/concept-synthesis <concept-slug>
+# Rebuild FTS5 search index manually (also runs automatically after apply):
+python scripts/build_wiki_index.py
 ```
 
 ---
 
 ## Core Quality Rules
 
-**Never resolve contradictions silently.** When a new source conflicts with existing wiki knowledge, both positions are documented explicitly, the affected page is set to `status: conflict`, and a `wiki/questions/` page is created to track the tension. Contradictions are surfaced, never hidden.
+**Never resolve contradictions silently.** When a new source conflicts with existing wiki knowledge, both positions are documented explicitly, the affected page is set to `status: conflict`, and a `wiki/questions/` page is created to track the tension.
 
-**Never create duplicate concept pages.** Before creating a new concept, `manifests/aliases.yml` and existing `wiki/concepts/` pages are checked for semantic equivalence. New names become aliases on the existing page.
+**Never create duplicate concept pages.** Before creating a new concept, `manifests/aliases.yml` and existing pages are checked for semantic equivalence. New names become aliases on the existing page.
 
 **Never modify `raw/`.** The `raw/` directory is the immutable audit layer. Files there are never renamed, edited, or deleted by the compiler.
 
 **Every claim must cite its source.** Every factual statement in a concept, entity, or synthesis page includes a `([[source-slug]])` reference. Unsourced claims are a lint error.
 
-**Layer separation is enforced.** Source pages contain faithful extraction only. Concept pages contain definitions and mechanisms. Synthesis pages contain cross-source interpretive arguments. Raw transcription does not belong in synthesis; interpretation does not belong in source pages.
+**Layer separation is enforced.** Source pages contain faithful extraction only. Concept pages contain definitions and mechanisms. Synthesis pages contain cross-source interpretive arguments.
