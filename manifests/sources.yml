@@ -4,9 +4,7 @@
 #   title: Source Title
 #   type: pdf|article|slides|transcript|repo|web
 #   ingested: YYYY-MM-DD
-#   raw_path: raw/...          # path relative to vault root (files)
-#   url: https://...           # URL (web sources — use instead of raw_path)
-#   sha256: <64-char hex>      # required — used by scanner to detect reingestão
+#   path: raw/... or url: https://...
 #   pages_created: []
 #   pages_updated: []
 
