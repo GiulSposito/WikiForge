@@ -38,6 +38,12 @@ start fresh. This is a destructive, irreversible operation.
 | `maps/mermaid/` | Mermaid diagrams |
 | `staging/` | Batch-ingest intermediate artifacts (`.gitkeep` preserved) |
 
+### Files deleted entirely
+
+| File | Contents |
+|------|----------|
+| `manifests/wiki-index.db` | FTS5 search index over wiki pages (gitignored, regenerated on demand by `scripts/build_wiki_index.py` or `/wiki-query`) |
+
 ### Files reset to blank templates
 
 | File | Restored to |
@@ -77,6 +83,8 @@ done
 
 staging_count=$(find staging -mindepth 1 -not -name '.gitkeep' 2>/dev/null | wc -l | tr -d ' ')
 echo "staging/: $staging_count items"
+
+if [ -f manifests/wiki-index.db ]; then echo "manifests/wiki-index.db: present (stale FTS index)"; fi
 ```
 
 Compute the total file count. If total is 0, inform the user: "Wiki is already empty. Nothing to reset."
@@ -117,6 +125,9 @@ find maps/canvas maps/excalidraw maps/mermaid \
 # Clean staging artifacts (preserve .gitkeep)
 find staging -mindepth 1 -not -name '.gitkeep' \
      \( -type f -o -type d \) -delete 2>/dev/null
+
+# Delete stale FTS search index (regenerated on demand)
+rm -f manifests/wiki-index.db 2>/dev/null
 ```
 
 ### Step 4: Restore structural files
@@ -249,6 +260,7 @@ Deleted:
   - wiki/concepts/     : N pages
   ... (only directories that had files)
   - staging/           : N artifacts
+  - manifests/wiki-index.db : deleted (if present)
 
 Reset to blank:
   - wiki/index.md
