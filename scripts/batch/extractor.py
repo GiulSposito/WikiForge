@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .config import BatchIngestConfig
+from .config import BatchIngestConfig, describe_language
 from .models import SourceExtraction
 from .scanner import prepare_transcript
 from .state import BatchItem
@@ -90,33 +90,32 @@ def _load_source_reader(vault_root: Path) -> str:
     return text.strip()
 
 
-_LANGUAGE_INSTRUCTIONS: dict[str, str] = {
-    "source": (
+def _build_language_instruction(language: str) -> str:
+    fields = (
+        "factual_summary, claim texts, title, entity names, concept names, "
+        "open question texts"
+    )
+    if language == "source":
+        return (
+            "## Language\n\n"
+            f"Write all extracted text fields ({fields}) in the same language "
+            "as the source document. Do not translate content."
+        )
+    return (
         "## Language\n\n"
-        "Write all extracted text fields (factual_summary, claim texts, title, "
-        "entity names, concept names, open question texts) in the same language "
-        "as the source document. Do not translate content."
-    ),
-    "pt": (
-        "## Language\n\n"
-        "Write all extracted text fields in Portuguese (pt-BR). Do not translate."
-    ),
-    "en": (
-        "## Language\n\n"
-        "Write all extracted text fields in English."
-    ),
-}
+        f"Write all extracted text fields ({fields}) in {describe_language(language)}. "
+        "Do not translate literal quotes or proper nouns."
+    )
+
 
 _cached_source_reader: str | None = None
 
 
-def get_system_prompt(vault_root: Path, wiki_language: str = "source") -> str:
+def get_system_prompt(vault_root: Path, language: str = "pt-BR") -> str:
     global _cached_source_reader
     if _cached_source_reader is None:
         _cached_source_reader = _load_source_reader(vault_root)
-    lang_instruction = _LANGUAGE_INSTRUCTIONS.get(
-        wiki_language, _LANGUAGE_INSTRUCTIONS["source"]
-    )
+    lang_instruction = _build_language_instruction(language)
     return _cached_source_reader + "\n\n" + BATCH_EXTRACTION_RULES + "\n\n" + lang_instruction
 
 
@@ -209,7 +208,7 @@ def build_extraction_requests(
     vault_root: Path,
 ) -> list[dict[str, Any]]:
     """Build Anthropic batch request dicts for each item."""
-    system_prompt = get_system_prompt(vault_root, cfg.wiki_language)
+    system_prompt = get_system_prompt(vault_root, cfg.language)
     schema = SourceExtraction.model_json_schema()
     requests = []
 

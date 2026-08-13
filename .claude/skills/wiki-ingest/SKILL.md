@@ -10,6 +10,10 @@ Use this skill when the user wants to add knowledge from a document, article, pa
 
 ## Protocol
 
+### Step 0: Language
+- Read the `language` field in `.wikiforge.yml` at the vault root (default `pt-BR` if the file or field is missing).
+- Write all generated prose in every page created or updated this run — summaries, claims, abstracts, section content — in that language. Do not mirror the source document's language unless `language: source` is explicitly configured.
+
 ### Step 1: Dedup check
 - Check `manifests/sources.yml` to confirm this source has not been ingested before
 - If already ingested by path **and** the file has a `sha256:` entry: compare with the current file hash:

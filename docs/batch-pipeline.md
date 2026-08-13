@@ -192,7 +192,7 @@ raw/<dir>/
 2. **Curate (LLM):** for each group:
    - Existing page → Sonnet call: existing content + all new evidence → `PageMutationPlan`
    - New page → Sonnet call: evidence bundle + page template → `PageMutationPlan`
-   - Model: `curation` (for existing pages, default `claude-4-6-sonnet`) / `curation_new` (for new pages, default `claude-4-5-haiku`)
+   - Model: `curation` (for existing pages, default `claude-4-6-sonnet`) / `curation_new` (for new pages, default `claude-4-6-sonnet`)
    - Structured output: `PageMutationPlan` schema
 3. Saves each plan to `staging/<batch>/curation/<slug>.json`
 
@@ -357,15 +357,19 @@ staging/
 
 ## Configuration Reference (`manifests/batch-ingest.yml`)
 
+Wiki generation language is configured vault-wide, not here — see `language`
+in `.wikiforge.yml` (default `pt-BR`). Loaded via
+`scripts.batch.config.load_vault_language()` and exposed as
+`BatchIngestConfig.language`.
+
 | Key | Default | Effect |
 |-----|---------|--------|
 | `provider` | `anthropic` | `anthropic` = Anthropic Message Batches (async, 50% discount); `litellm` = synchronous |
-| `wiki_language` | `source` | Language for wiki page content (`source` = match source document) |
 | `models_configured` | `true` | If `false`, auto-detect models from proxy catalog |
 | `models.extraction` | `anthropic.claude-4-5-haiku` | Model for Batch A (extraction) |
 | `models.resolution` | `anthropic.claude-4-6-sonnet` | Model for Resolution Batch |
 | `models.curation` | `anthropic.claude-4-6-sonnet` | Model for Batch B, existing pages |
-| `models.curation_new` | `anthropic.claude-4-5-haiku` | Model for Batch B, new pages |
+| `models.curation_new` | `anthropic.claude-4-6-sonnet` | Model for Batch B, new pages |
 | `chunking.target_tokens` | `100000` | Max tokens per transcript chunk |
 | `resolution.fuzzy_auto_threshold` | `0.85` | Below this → goes to LLM for resolution |
 | `quality.critical_claim_locator_rate` | `1.0` | Required locator rate for decision/requirement/constraint/risk |

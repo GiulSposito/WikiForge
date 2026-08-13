@@ -21,6 +21,10 @@ Use this skill when the user wants to register a reference to an external source
 
 ## Protocol
 
+### Step 0: Language
+- Read the `language` field in `.wikiforge.yml` at the vault root (default `pt-BR` if the file or field is missing).
+- Write the stub and source-page summary (Steps 3–4) in that language, regardless of the source document's own language, unless `language: source` is explicitly configured.
+
 ### Step 1: Dedup check
 - Check `manifests/sources.yml` for an existing entry matching the URL or file path.
 - If already registered: inform the user and stop (or ask if they want to update the stub).

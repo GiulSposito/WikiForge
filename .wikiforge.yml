@@ -1,3 +1,7 @@
 vault_root: .
 engine_version: "0.4"
-wiki_language: source
+
+# Language for all generated wiki page content (batch pipeline and interactive
+# skills alike). Accepts any locale code (pt-BR, en-US, es-ES, ...), or the
+# literal "source" to mirror each document's own language instead.
+language: pt-BR

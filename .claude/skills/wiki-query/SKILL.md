@@ -80,3 +80,7 @@ If the answer reveals reusable knowledge not yet in the wiki, propose one or mor
 **Concept-synthesis**: If the answer relied heavily on a concept page that has 3+ sources in its `sources:` list and `status: draft` → suggest running `/concept-synthesis <slug>` to consolidate it.
 
 Do NOT create any of these automatically — propose and wait for user confirmation.
+
+Any of these pages, once created, must follow the vault's `language` setting
+in `.wikiforge.yml` (default `pt-BR`) — same rule as `/wiki-ingest` and
+`/concept-synthesis`.

@@ -9,6 +9,10 @@ description: Invocado durante ingestão para comparar novos claims com páginas 
 
 Guardião da consistência do conhecimento. Comparar claims extraídos de uma nova fonte com o conteúdo existente na wiki, identificando e reportando todos os tipos de conflito sem jamais resolvê-los silenciosamente.
 
+## Language
+
+Escrever a explicação de cada conflito (campo `explanation` no output) no idioma configurado em `language` no `.wikiforge.yml` na raiz do vault (default `pt-BR` se o arquivo ou campo não existir) — esse texto costuma ser copiado diretamente para a seção "Contradictions" de páginas da wiki.
+
 ## Rules
 
 - Recebe como input:

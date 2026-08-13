@@ -112,7 +112,7 @@ def test_render_source_page_shows_conflicts():
         title="T",
         factual_summary="Summary.",
     )
-    page = render_source_page("test", extraction, {}, [plan], wiki_language="en")
+    page = render_source_page("test", extraction, {}, [plan], language="en")
     assert "Contradictions" in page
     assert "different-data" in page
 
@@ -163,7 +163,7 @@ def test_apply_mutation_sets_conflict_status():
             explanation="Conflicting timeout values.",
         )],
     )
-    result = apply_mutation_to_existing_page(existing, plan, "2026-08-07", wiki_language="en")
+    result = apply_mutation_to_existing_page(existing, plan, "2026-08-07", language="en")
     assert "conflict" in result
     assert "Contradictions" in result
 
@@ -262,7 +262,7 @@ def test_optimistic_lock_passes_for_new_files(tmp_path):
 
 def test_render_source_page_pt_labels():
     extraction = SourceExtraction(schema_version="1", title="T", factual_summary="Resumo.")
-    page = render_source_page("src", extraction, {}, [], wiki_language="pt")
+    page = render_source_page("src", extraction, {}, [], language="pt")
     assert "Metadados Bibliográficos" in page
     assert "Resumo" in page
     assert "Claims Principais" in page
@@ -270,7 +270,7 @@ def test_render_source_page_pt_labels():
 
 def test_render_source_page_en_labels():
     extraction = SourceExtraction(schema_version="1", title="T", factual_summary="Summary.")
-    page = render_source_page("src", extraction, {}, [], wiki_language="en")
+    page = render_source_page("src", extraction, {}, [], language="en")
     assert "Bibliographic Metadata" in page
     assert "Summary" in page
     assert "Key Claims" in page
@@ -281,7 +281,7 @@ def test_create_new_page_pt_labels():
         page_type="concept", action="create", slug="inferencia-causal",
         title="Inferência Causal", definition="Método para determinar relações causais.",
     )
-    page = create_new_page(plan, "2026-08-07", wiki_language="pt")
+    page = create_new_page(plan, "2026-08-07", language="pt")
     assert "Definição" in page
     assert "Inferência Causal" in page
 
@@ -291,7 +291,7 @@ def test_create_new_page_en_labels():
         page_type="concept", action="create", slug="causal-inference",
         title="Causal Inference", definition="Method to determine causal relationships.",
     )
-    page = create_new_page(plan, "2026-08-07", wiki_language="en")
+    page = create_new_page(plan, "2026-08-07", language="en")
     assert "Definition" in page
     assert "Causal Inference" in page
 
@@ -307,7 +307,7 @@ def test_apply_mutation_pt_labels():
         title="Inferência Causal",
         proposed_open_questions=["Como aplicar em dados esparsos?"],
     )
-    result = apply_mutation_to_existing_page(existing, plan, "2026-08-07", wiki_language="pt")
+    result = apply_mutation_to_existing_page(existing, plan, "2026-08-07", language="pt")
     assert "Questões Abertas" in result
 
 
@@ -379,8 +379,8 @@ def test_apply_mutation_idempotent_with_conflicts():
             explanation="Conflicting timeout values.",
         )],
     )
-    result1 = apply_mutation_to_existing_page(existing, plan, "2026-08-12", wiki_language="en")
-    result2 = apply_mutation_to_existing_page(result1, plan, "2026-08-12", wiki_language="en")
+    result1 = apply_mutation_to_existing_page(existing, plan, "2026-08-12", language="en")
+    result2 = apply_mutation_to_existing_page(result1, plan, "2026-08-12", language="en")
     assert result1 == result2, "idempotent with conflicts"
 
 
@@ -436,10 +436,10 @@ def test_apply_update_plan_atomic_no_partial_writes(tmp_path, monkeypatch):
     import scripts.batch.writer as writer_mod
     original_create = writer_mod.create_new_page
 
-    def bad_create(plan, today, wiki_language="source"):
+    def bad_create(plan, today, language="pt-BR"):
         if plan.slug == "bad-concept":
             return "NO FRONTMATTER HERE"
-        return original_create(plan, today, wiki_language)
+        return original_create(plan, today, language)
 
     monkeypatch.setattr(writer_mod, "create_new_page", bad_create)
 
@@ -550,14 +550,14 @@ def test_source_page_attribution(tmp_path, monkeypatch):
 
     # source-a should only have concept-x in pages_updated, not entity-y
     applied_plans_for_a = [mp for mp in [plan_a, plan_b] if "source-a" in (mp.source_keys or [])]
-    page_a = render_source_page("source-a", extraction_a, {}, applied_plans_for_a, wiki_language="en")
+    page_a = render_source_page("source-a", extraction_a, {}, applied_plans_for_a, language="en")
     assert "concept-x" in page_a
     assert "entity-y" not in page_a
 
     # source-b should only have entity-y in pages_updated, not concept-x
     extraction_b = SourceExtraction(schema_version="1", title="Source B", factual_summary="B.")
     applied_plans_for_b = [mp for mp in [plan_a, plan_b] if "source-b" in (mp.source_keys or [])]
-    page_b = render_source_page("source-b", extraction_b, {}, applied_plans_for_b, wiki_language="en")
+    page_b = render_source_page("source-b", extraction_b, {}, applied_plans_for_b, language="en")
     assert "entity-y" in page_b
     assert "concept-x" not in page_b
 

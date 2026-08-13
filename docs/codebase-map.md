@@ -182,7 +182,7 @@ Entry point: `scan_directory(directory, reingest_changed=False) -> list[ScanResu
 @dataclass
 class BatchIngestConfig:
     provider: str                    # "anthropic" or "litellm"
-    wiki_language: str               # "source", "pt", or "en"
+    language: str                    # locale code (e.g. "pt-BR"), or "source"
     models_configured: bool
     models: ModelConfig              # extraction, resolution, curation, curation_new
     model_resolution: ModelResolution
@@ -195,7 +195,7 @@ class BatchIngestConfig:
     apply: ApplyConfig
 ```
 
-**Entry point:** `load_config() -> BatchIngestConfig` — reads `manifests/batch-ingest.yml`.
+**Entry point:** `load_config() -> BatchIngestConfig` — reads `manifests/batch-ingest.yml`. `language` is loaded separately via `load_vault_language()`, which reads `.wikiforge.yml` at the vault root (default `pt-BR`) — the single source of truth shared with the interactive skills.
 
 **`resolve_model_names(cfg)`** — when `models_configured` is False and a LiteLLM proxy is in use, queries `/v1/models` and picks models by keyword. Call this before any step that submits to the LLM.
 
@@ -340,15 +340,15 @@ Protocol:
 7. Calls `rebuild_index.py` subprocess
 
 **Key functions:**
-- `apply_mutation_to_existing_page(content, plan, today, wiki_language)` — append-only mutations to existing page
-- `create_new_page(plan, today, wiki_language)` — generate full new page Markdown
+- `apply_mutation_to_existing_page(content, plan, today, language)` — append-only mutations to existing page
+- `create_new_page(plan, today, language)` — generate full new page Markdown
 - `check_optimistic_locks(plan, vault_root)` — returns paths with hash mismatch
 
 ---
 
 ## scripts/batch/renderer.py — Source Page Renderer
 
-**Entry point:** `render_source_page(source_key, extraction, resolution_map, all_plans, created_at, wiki_language)`
+**Entry point:** `render_source_page(source_key, extraction, resolution_map, all_plans, created_at, language)`
 
 Deterministically generates `wiki/sources/<source_key>.md` from:
 - `SourceExtraction` (title, authors, date, claims, entities, concepts, quotes, questions)
@@ -357,7 +357,7 @@ Deterministically generates `wiki/sources/<source_key>.md` from:
 
 No LLM call. All output is derived from structured data.
 
-Supports multilingual labels via `_LABELS` dict (`"en"` / `"pt"` keys). Language chosen by `wiki_language` config (`"source"` falls back to document language detection).
+Supports multilingual labels via `_LABELS` dict (`"en"` / `"pt"` keys), selected by `locale_family(language)` — any `pt-*` locale maps to `"pt"`, everything else falls back to `"en"`. `language` comes from the vault-wide `.wikiforge.yml` config (default `pt-BR`).
 
 ---
 

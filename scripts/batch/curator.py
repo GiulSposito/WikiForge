@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
-from .config import BatchIngestConfig
+from .config import BatchIngestConfig, describe_language
 from .grouper import TargetGroup
 from .models import PageMutationPlan
 from .state import BatchState
@@ -58,36 +58,52 @@ When a conflict is found:
 Every claim_to_add must include source_slug and source_claim_id.
 Claims without citations are not allowed.
 
+## Never cite claim IDs in prose
+
+The evidence bundle below tags each claim with a bracketed id like `[c0000]` —
+that id is ONLY for matching your claim_to_add/conflict entries back to their
+source claim in the structured output fields (source_claim_id, existing_claim,
+new_claim). NEVER let one of these ids appear inside free-text prose you write
+(explanation, definition, abstract, why_it_matters, how_it_works, examples).
+A human reading the page cannot resolve `c0000` to anything — it is not a
+citation and not a link. When your prose needs to reference a claim, describe
+it in your own words or point to the source_slug instead; the wikilink is
+added automatically by the page renderer.
+
 ## For new pages
 
 Provide:
 - abstract: 1-2 factual sentences
-- definition: concise explanation of the concept or entity
+- definition: concise explanation of the concept or entity — state whether it
+  is consensual across sources or still disputed
 - title: canonical name
 - aliases_to_add: alternative names found in evidence
+- why_it_matters: why this concept/entity is relevant in context, if the
+  evidence supports saying so — omit rather than guessing
+- how_it_works: mechanism, process, or structure, if the evidence describes
+  one — omit for things that are just named facts with no mechanism
+- examples: concrete instances or occurrences from the evidence, if any exist
+
+Only fill why_it_matters/how_it_works/examples when the evidence actually
+supports them — an omitted field is better than a padded, generic one made up
+to fill the section.
 """
 
-_CURATION_LANGUAGE_INSTRUCTIONS: dict[str, str] = {
-    "source": (
+def _build_curation_language_instruction(language: str) -> str:
+    if language == "source":
+        return (
+            "## Language\n\n"
+            "Write abstract, definition, claim texts, and all prose in the same "
+            "language as the evidence claims provided. Do not translate to English."
+        )
+    return (
         "## Language\n\n"
-        "Write abstract, definition, claim texts, and all prose in the same "
-        "language as the evidence claims provided. Do not translate to English."
-    ),
-    "pt": (
-        "## Language\n\n"
-        "Write abstract, definition, claim texts, and all prose in Portuguese (pt-BR)."
-    ),
-    "en": (
-        "## Language\n\n"
-        "Write abstract, definition, claim texts, and all prose in English."
-    ),
-}
-
-
-def _build_curation_system_prompt(wiki_language: str = "source") -> str:
-    lang = _CURATION_LANGUAGE_INSTRUCTIONS.get(
-        wiki_language, _CURATION_LANGUAGE_INSTRUCTIONS["source"]
+        f"Write abstract, definition, claim texts, and all prose in {describe_language(language)}."
     )
+
+
+def _build_curation_system_prompt(language: str = "pt-BR") -> str:
+    lang = _build_curation_language_instruction(language)
     return _CURATION_SYSTEM_PROMPT_BASE + "\n" + lang
 
 
@@ -97,7 +113,7 @@ def build_curation_requests(
 ) -> list[dict[str, Any]]:
     """Build batch request dicts for Batch B."""
     schema = PageMutationPlan.model_json_schema()
-    system_prompt = _build_curation_system_prompt(cfg.wiki_language)
+    system_prompt = _build_curation_system_prompt(cfg.language)
     requests = []
 
     for group in groups:

@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .config import locale_family
 from .models import SourceExtraction, PageMutationPlan
 
 _LABELS: dict[str, dict[str, str]] = {
@@ -53,11 +54,9 @@ _LABELS: dict[str, dict[str, str]] = {
 }
 
 
-def _get_labels(wiki_language: str) -> dict[str, str]:
-    """Return label dict; falls back to pt when wiki_language is 'source'."""
-    if wiki_language in _LABELS:
-        return _LABELS[wiki_language]
-    return _LABELS["pt"]
+def _get_labels(language: str) -> dict[str, str]:
+    """Return the section-header label dict for a configured language."""
+    return _LABELS[locale_family(language)]
 
 
 def render_source_page(
@@ -66,12 +65,12 @@ def render_source_page(
     resolution_map: dict[str, dict],
     applied_plans: list[PageMutationPlan],
     created_at: str = "",
-    wiki_language: str = "source",
+    language: str = "pt-BR",
 ) -> str:
     """Generate a wiki/sources/<source_key>.md page."""
     today = date.today().isoformat()
     created = created_at or today
-    L = _get_labels(wiki_language)
+    L = _get_labels(language)
 
     # Determine pages updated
     pages_updated = sorted({

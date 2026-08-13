@@ -9,6 +9,10 @@ description: Invocado para criar ou atualizar páginas de entidade em wiki/entit
 
 Manter registro preciso de entidades do mundo real mencionadas nas fontes, separando dados factuais de avaliações, e preservando claims conflitantes com suas respectivas fontes.
 
+## Language
+
+Escrever toda a prosa gerada (description, key facts, appearances, open questions) no idioma configurado em `language` no `.wikiforge.yml` na raiz do vault (default `pt-BR` se o arquivo ou campo não existir), independentemente do idioma da fonte, a menos que `language: source` esteja explicitamente configurado.
+
 ## Modos de operação
 
 ### CREATE (entidade nova)

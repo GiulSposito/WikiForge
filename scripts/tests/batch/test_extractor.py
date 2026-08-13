@@ -7,7 +7,7 @@ import pytest
 from scripts.batch.config import load_config
 from scripts.batch.extractor import (
     BATCH_EXTRACTION_RULES,
-    _LANGUAGE_INSTRUCTIONS,
+    _build_language_instruction,
     chunk_transcript,
     get_system_prompt,
     merge_source_extraction,
@@ -48,23 +48,26 @@ def test_batch_rules_include_concept_criteria():
 
 
 def test_system_prompt_contains_language_instruction_source():
-    prompt = get_system_prompt(VAULT_ROOT, wiki_language="source")
+    prompt = get_system_prompt(VAULT_ROOT, language="source")
     assert "same language as the source document" in prompt
 
 
 def test_system_prompt_explicit_language_pt():
-    prompt = get_system_prompt(VAULT_ROOT, wiki_language="pt")
+    prompt = get_system_prompt(VAULT_ROOT, language="pt-BR")
     assert "Portuguese" in prompt
 
 
 def test_system_prompt_explicit_language_en():
-    prompt = get_system_prompt(VAULT_ROOT, wiki_language="en")
+    prompt = get_system_prompt(VAULT_ROOT, language="en-US")
     assert "English" in prompt
 
 
-def test_language_instructions_dict_has_all_keys():
-    for key in ("source", "pt", "en"):
-        assert key in _LANGUAGE_INSTRUCTIONS
+def test_language_instruction_supports_arbitrary_locale():
+    instruction = _build_language_instruction("es-ES")
+    assert "Spanish" in instruction
+
+    instruction = _build_language_instruction("xx-YY")
+    assert "xx-YY" in instruction
 
 
 def test_batch_rules_concept_exclude_generic_terms():

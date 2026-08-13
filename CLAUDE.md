@@ -81,6 +81,25 @@ Status promotion rules — check these when adding sources to a page:
 
 ---
 
+## Language
+
+The vault's generation language is a single global setting: `language` in
+`.wikiforge.yml` at the vault root (default `pt-BR`). Every skill and
+subagent that generates page prose — `/wiki-ingest`, `/wiki-ref`,
+`/concept-synthesis`, `/wiki-query`'s persist step, `source-reader`,
+`concept-curator`, `entity-curator`, `contradiction-reviewer` — must read
+this field and write all generated prose (abstracts, definitions, claims,
+summaries, synthesis text) in that language, regardless of the source
+document's own language. `language: source` is a supported opt-out that
+restores the old per-document mirroring behavior. This does not apply
+retroactively — existing pages are not translated.
+
+The batch pipeline (`scripts/batch/`) reads the same field via
+`scripts.batch.config.load_vault_language()`; `manifests/batch-ingest.yml`
+does not have its own copy of this setting.
+
+---
+
 ## Quality Rules
 
 **Rule 1 — Never overwrite knowledge freely.** For small additions (new claim, new reference), edit directly. For edits that change or remove existing content in `concept`, `synthesis`, or `entity` pages, propose a diff to the user before applying. Wait for confirmation.

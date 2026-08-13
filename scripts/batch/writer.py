@@ -30,6 +30,7 @@ except ImportError as exc:
 from .config import BatchIngestConfig
 from .models import PageMutationPlan, SourceExtraction
 from .planner import UpdatePlan
+from .config import locale_family
 from .renderer import render_source_page, _LABELS, _get_labels
 from .state import BatchState
 
@@ -132,10 +133,10 @@ def apply_mutation_to_existing_page(
     existing_content: str,
     plan: PageMutationPlan,
     today: str,
-    wiki_language: str = "source",
+    language: str = "pt-BR",
 ) -> str:
     """Apply append-only mutations to an existing page."""
-    L = _get_labels(wiki_language)
+    L = _get_labels(language)
     fm, body = _parse_frontmatter(existing_content)
 
     # Update metadata
@@ -161,8 +162,12 @@ def apply_mutation_to_existing_page(
     new_content = _serialize_frontmatter(fm) + "\n" + body.lstrip("\n")
 
     if plan.claims_to_add:
+        # source_claim_id is kept in the underlying PageMutationPlan JSON
+        # (manifests/provenance/mutations/) for traceability, but is not
+        # rendered here — it resolves to nothing for a human reader and
+        # reads as a dead citation next to the real [[wikilink]].
         claims_body = f"## {L['key_claims']}\n\n" + "\n".join(
-            f"- {ca.text} ([[{ca.source_slug}]], claim `{ca.source_claim_id}`)"
+            f"- {ca.text} ([[{ca.source_slug}]])"
             for ca in plan.claims_to_add
         ) + "\n"
         new_content = _replace_region(new_content, "claims", claims_body)
@@ -187,14 +192,20 @@ def apply_mutation_to_existing_page(
 _PAGE_SECTION_LABELS: dict[str, dict[str, str]] = {
     "en": {
         "definition": "Definition",
+        "why_it_matters": "Why it matters",
+        "how_it_works": "How it works",
         "key_facts": "Key Facts",
+        "examples": "Examples",
         "related_pages": "Related Pages",
         "contradictions": "Contradictions",
         "open_questions": "Open Questions",
     },
     "pt": {
         "definition": "Definição",
+        "why_it_matters": "Por que importa",
+        "how_it_works": "Como funciona",
         "key_facts": "Fatos Principais",
+        "examples": "Exemplos",
         "related_pages": "Páginas Relacionadas",
         "contradictions": "Contradições",
         "open_questions": "Questões Abertas",
@@ -202,19 +213,17 @@ _PAGE_SECTION_LABELS: dict[str, dict[str, str]] = {
 }
 
 
-def _get_page_labels(wiki_language: str) -> dict[str, str]:
-    if wiki_language in _PAGE_SECTION_LABELS:
-        return _PAGE_SECTION_LABELS[wiki_language]
-    return _PAGE_SECTION_LABELS["pt"]
+def _get_page_labels(language: str) -> dict[str, str]:
+    return _PAGE_SECTION_LABELS[locale_family(language)]
 
 
 def create_new_page(
     plan: PageMutationPlan,
     today: str,
-    wiki_language: str = "source",
+    language: str = "pt-BR",
 ) -> str:
     """Generate a new concept or entity page from a mutation plan."""
-    PL = _get_page_labels(wiki_language)
+    PL = _get_page_labels(language)
     tags = [f"wiki/{plan.page_type}"]
     sources = list({ca.source_slug for ca in plan.claims_to_add})
 
@@ -238,11 +247,20 @@ def create_new_page(
     if plan.definition:
         body += f"## {PL['definition']}\n\n{plan.definition}\n\n"
 
+    if plan.why_it_matters:
+        body += f"## {PL['why_it_matters']}\n\n{plan.why_it_matters}\n\n"
+
+    if plan.how_it_works:
+        body += f"## {PL['how_it_works']}\n\n{plan.how_it_works}\n\n"
+
     if plan.claims_to_add:
         body += f"## {PL['key_facts']}\n\n"
         for ca in plan.claims_to_add:
             body += f"- {ca.text} ([[{ca.source_slug}]])\n"
         body += "\n"
+
+    if plan.examples:
+        body += f"## {PL['examples']}\n\n{plan.examples}\n\n"
 
     if plan.relations_to_add:
         body += f"## {PL['related_pages']}\n\n"
@@ -493,9 +511,9 @@ def apply_update_plan(
             mp = PageMutationPlan(**mp_data)
             if target_path.exists():
                 existing = target_path.read_text(encoding="utf-8")
-                content = apply_mutation_to_existing_page(existing, mp, today, cfg.wiki_language)
+                content = apply_mutation_to_existing_page(existing, mp, today, cfg.language)
             else:
-                content = create_new_page(mp, today, cfg.wiki_language)
+                content = create_new_page(mp, today, cfg.language)
             n_claims = len(mp.claims_to_add)
             detail = f"{mp.action}, {n_claims} claims"
             if mp.conflicts:
@@ -516,7 +534,7 @@ def apply_update_plan(
             applied_plans = [mp for mp in all_plans if source_key in (mp.source_keys or [])]
             content = render_source_page(
                 source_key, extraction, resolution_map, applied_plans,
-                created_at=today, wiki_language=cfg.wiki_language,
+                created_at=today, language=cfg.language,
             )
             written_source_keys.append(source_key)
             detail = "source"

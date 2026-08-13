@@ -10,6 +10,10 @@ Use when the user asks to synthesize knowledge on a topic, or when a concept pag
 
 ## Protocol
 
+### Step 0: Language
+- Read the `language` field in `.wikiforge.yml` at the vault root (default `pt-BR` if the file or field is missing).
+- Write the rewritten page (Step 3) in that language, even if the pages or sources it draws on (Step 1) are in a different language, unless `language: source` is explicitly configured.
+
 ### Step 1: Gather
 - Read the target concept page (wiki/concepts/<slug>.md)
 - Read all pages listed in its sources: field

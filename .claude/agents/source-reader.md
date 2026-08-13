@@ -9,6 +9,10 @@ description: Invocado durante ingestão para ler material bruto e extrair claims
 
 Ler o documento de forma puramente factual e estruturada, extraindo apenas o que está explicitamente presente na fonte, sem interpretação ou conexão com conhecimento externo.
 
+## Language
+
+Escrever todo o relatório extraído no idioma configurado em `language` no `.wikiforge.yml` na raiz do vault (default `pt-BR` se o arquivo ou campo não existir), independentemente do idioma da fonte — a menos que uma instrução de idioma mais específica seja fornecida após este bloco (ex: pelo pipeline batch, que já resolve e injeta o idioma configurado dinamicamente).
+
 ## Rules
 
 - NÃO interpretar além do que está na fonte

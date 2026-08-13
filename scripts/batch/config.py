@@ -18,6 +18,8 @@ except ImportError as exc:
 
 VAULT_ROOT = Path(__file__).parent.parent.parent
 CONFIG_PATH = VAULT_ROOT / "manifests" / "batch-ingest.yml"
+VAULT_CONFIG_PATH = VAULT_ROOT / ".wikiforge.yml"
+DEFAULT_LANGUAGE = "pt-BR"
 
 
 def _load_dotenv(vault_root: Path = VAULT_ROOT) -> None:
@@ -46,12 +48,58 @@ def _load_dotenv(vault_root: Path = VAULT_ROOT) -> None:
 _load_dotenv()
 
 
+def load_vault_language(vault_config_path: Path = VAULT_CONFIG_PATH) -> str:
+    """Read the vault-wide `language` field from .wikiforge.yml.
+
+    Single source of truth for wiki generation language, shared by the batch
+    pipeline and the interactive skills. Defaults to pt-BR when the file or
+    field is absent.
+    """
+    if not vault_config_path.exists():
+        return DEFAULT_LANGUAGE
+    raw = yaml.safe_load(vault_config_path.read_text(encoding="utf-8")) or {}
+    return str(raw.get("language", DEFAULT_LANGUAGE))
+
+
+_LOCALE_NAMES: dict[str, str] = {
+    "pt-br": "Brazilian Portuguese",
+    "pt-pt": "European Portuguese",
+    "pt": "Portuguese",
+    "en-us": "English",
+    "en-gb": "British English",
+    "en": "English",
+    "es-es": "Spanish",
+    "es": "Spanish",
+    "fr-fr": "French",
+    "fr": "French",
+}
+
+
+def describe_language(language: str) -> str:
+    """Human-readable name for a locale code, for embedding in LLM prompts.
+
+    Falls back to echoing the raw code for locales outside the lookup table,
+    so any language value works without needing a code change per locale.
+    """
+    return _LOCALE_NAMES.get(language.lower(), language)
+
+
+def locale_family(language: str) -> str:
+    """Map a locale code to the label family used for deterministic,
+    Python-rendered section headers ('pt' or 'en') — those are static
+    strings, not LLM output, so they can't follow arbitrary locales the way
+    describe_language()-driven prose can. Anything that isn't English falls
+    back to Portuguese, matching the vault's default language.
+    """
+    return "en" if language.lower().startswith("en") else "pt"
+
+
 @dataclass
 class ModelsConfig:
     extraction: str = "claude-haiku-4-5-20251001"
     resolution: str = "claude-sonnet-5"
     curation: str = "claude-sonnet-5"
-    curation_new: str = "claude-haiku-4-5-20251001"
+    curation_new: str = "claude-sonnet-5"
 
 
 @dataclass
@@ -118,7 +166,7 @@ class BatchIngestConfig:
     # "anthropic" → Anthropic Message Batches API (default, async, 50% discount)
     # "litellm"   → synchronous litellm calls (any provider, no batch discount)
     provider: str = "anthropic"
-    wiki_language: str = "source"
+    language: str = DEFAULT_LANGUAGE
     # True after the user has run the interactive model wizard (Step 0 of wiki-ingest-batch).
     # When True, model names in .models are used as-is — no auto keyword-matching.
     models_configured: bool = False
@@ -150,7 +198,7 @@ def load_config(path: Path = CONFIG_PATH) -> BatchIngestConfig:
     cfg = BatchIngestConfig()
     cfg.schema_version = str(raw.get("schema_version", "1"))
     cfg.provider = str(raw.get("provider", "anthropic"))
-    cfg.wiki_language = str(raw.get("wiki_language", "source"))
+    cfg.language = load_vault_language()
     cfg.models_configured = bool(raw.get("models_configured", False))
 
     if m := raw.get("models"):
@@ -261,7 +309,8 @@ def resolve_model_names(cfg: "BatchIngestConfig", vault_root: Path = VAULT_ROOT)
         ("extraction",   mr.extraction_keyword, "extraction"),
         ("resolution",   mr.resolution_keyword, "resolution"),
         ("curation",     mr.curation_keyword,   "curation"),
-        ("curation_new", mr.extraction_keyword, "curation_new"),  # same tier as extraction
+        ("curation_new", mr.curation_keyword,   "curation_new"),  # same tier as curation — new
+                                                                   # pages need real synthesis too
     ]:
         resolved = _pick(keyword)
         if resolved:

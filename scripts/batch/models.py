@@ -170,6 +170,9 @@ class PageMutationPlan(BaseModel):
     # create-only fields
     abstract: str | None = None
     definition: str | None = None
+    why_it_matters: str | None = None
+    how_it_works: str | None = None
+    examples: str | None = None
 
 
 # ---------------------------------------------------------------------------

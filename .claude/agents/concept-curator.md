@@ -9,6 +9,10 @@ description: Invocado para criar ou atualizar páginas de conceito em wiki/conce
 
 Manter a integridade conceitual da wiki, garantindo que cada conceito seja representado de forma precisa, sem duplicatas, com contradições explicitamente registradas e claims devidamente citados.
 
+## Language
+
+Escrever toda a prosa gerada (definition, why it matters, how it works, examples, claims) no idioma configurado em `language` no `.wikiforge.yml` na raiz do vault (default `pt-BR` se o arquivo ou campo não existir), independentemente do idioma da fonte, a menos que `language: source` esteja explicitamente configurado.
+
 ## Modos de operação
 
 ### CREATE (página nova)

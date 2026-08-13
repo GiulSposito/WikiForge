@@ -7,11 +7,9 @@ schema_version: "1"
 # With provider: litellm, extraction runs as N sequential calls instead of one batch.
 provider: anthropic
 
-# Language for wiki page content.
-# "source" = match the source document language (recommended)
-# "pt"     = always write in Portuguese
-# "en"     = always write in English
-wiki_language: source
+# Language for wiki page content is configured vault-wide in .wikiforge.yml
+# (language: pt-BR by default) — not here, so batch and interactive runs
+# always agree.
 
 # Set to true after running the model configuration wizard (Step 0 of wiki-ingest-batch).
 # When true, model names below are used exactly as written — no auto keyword-matching.
@@ -21,8 +19,9 @@ models_configured: true
 models:
   extraction: anthropic.claude-4-5-haiku
   resolution: anthropic.claude-4-6-sonnet
-  curation: anthropic.claude-4-6-sonnet    # used when updating an existing wiki page
-  curation_new: anthropic.claude-4-5-haiku # used when creating a brand-new page
+  curation: anthropic.claude-4-6-sonnet     # used when updating an existing wiki page
+  curation_new: anthropic.claude-4-6-sonnet # used when creating a brand-new page — most pages
+                                             # start life here, so this needs real synthesis quality
 
 # When running through a proxy (ANTHROPIC_BASE_URL set), model names are
 # resolved at runtime by querying the proxy's /v1/models catalog.
