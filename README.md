@@ -22,7 +22,7 @@ Instead of retrieval-at-query-time (RAG), knowledge is compiled once per ingesti
 git clone <repo-url> wikiforge
 cd wikiforge
 
-# Install the WikiForge CLI and all Python dependencies
+# Install Python dependencies (used internally by the batch pipeline and validation scripts)
 pip install -e .
 
 # Optional: add LiteLLM proxy support (alternative to Anthropic direct)
@@ -31,86 +31,12 @@ pip install -e .
 # Configure your Anthropic API key
 cp .env.example .env
 # Edit .env and set ANTHROPIC_API_KEY=sk-ant-...
-
-# Verify the CLI is available
-wikiforge --help
 ```
 
 After installation, open the vault:
 
-- **Obsidian**: File → Open Vault → select the `wikiforge/` directory
-- **Claude Code**: run `claude` from the vault root
-
----
-
-## The `wikiforge` CLI
-
-The `wikiforge` command drives the batch ingestion pipeline — the automated path for processing large collections of sources (meeting transcripts, paper sets, etc.).
-
-> For single-source ingestion, use the Claude Code slash commands instead (see [Slash Commands](#slash-commands) below).
-
-### Batch pipeline subcommands
-
-```
-wikiforge scan      <directory>                    # discover + fingerprint sources
-wikiforge submit    <staging/batch>                # extract via Anthropic Batch API or LiteLLM
-wikiforge status    <staging/batch>                # check async extraction status
-wikiforge collect   <staging/batch>                # retrieve async extraction results
-wikiforge normalize <staging/batch>                # normalize, dedup, alias resolution
-wikiforge resolve   <staging/batch>                # map mentions → canonical wiki slugs
-wikiforge curate    <staging/batch>                # produce per-page mutation plans (Sonnet)
-wikiforge classify  <staging/batch>                # identify decisions + questions (v0.4)
-wikiforge plan      <staging/batch>                # dry-run: show full update plan
-wikiforge apply     <staging/batch> --plan-confirmed   # write to wiki/ (irreversible gate)
-wikiforge resume    <staging/batch>                # auto-detect and run the next step
-wikiforge run       <directory>                    # end-to-end: scan → plan (no apply)
-wikiforge explain   <wiki/page.md> [--claim TEXT]  # trace provenance of a page
-wikiforge models                                   # check model configuration
-```
-
-### Common workflows
-
-**Ingest a directory of transcripts in one command:**
-
-```bash
-wikiforge run raw/transcripts/
-# reviews output, then confirm apply:
-wikiforge apply staging/<batch-id>/ --plan-confirmed
-```
-
-**Step through the pipeline manually:**
-
-```bash
-wikiforge scan raw/transcripts/
-wikiforge submit staging/<batch-id>/
-wikiforge status staging/<batch-id>/        # wait for async extraction
-wikiforge collect staging/<batch-id>/
-wikiforge normalize staging/<batch-id>/
-wikiforge resolve staging/<batch-id>/
-wikiforge curate staging/<batch-id>/
-wikiforge classify staging/<batch-id>/     # find decisions and open questions
-wikiforge plan staging/<batch-id>/         # review the plan
-wikiforge apply staging/<batch-id>/ --plan-confirmed
-```
-
-**Trace where a wiki page's content came from:**
-
-```bash
-wikiforge explain wiki/concepts/oauth.md
-wikiforge explain wiki/concepts/oauth.md --claim "OAuth 2.0"
-```
-
-**Check model configuration (LiteLLM proxy environments):**
-
-```bash
-wikiforge models
-```
-
-**Resume an interrupted batch:**
-
-```bash
-wikiforge resume staging/<batch-id>/
-```
+- **Claude Code**: run `claude` from the vault root — this is how the vault is operated, via slash commands (see [Slash Commands](#slash-commands) below)
+- **Obsidian**: File → Open Vault → select the `wikiforge/` directory (optional, for reading)
 
 ---
 
@@ -159,7 +85,7 @@ git commit -m "Ingest: <source title>"
 
 ### `/wiki-ingest-batch <directory>`
 
-Ingests an entire directory of source documents. Delegates to `wikiforge run` via Claude Code.
+Ingests an entire directory of source documents by running the batch pipeline end-to-end.
 
 **What it does:**
 
@@ -335,19 +261,12 @@ git commit -m "Ingest: Paper Title"
 # 1. Drop files into raw/
 cp meeting-*.md raw/transcripts/
 
-# 2. Option A — via Claude Code
+# 2. Ingest via Claude Code
 claude
 /wiki-ingest-batch raw/transcripts/
+# review the plan, then confirm apply when prompted
 
-# 2. Option B — via CLI directly
-wikiforge run raw/transcripts/
-# review the plan output, then:
-wikiforge apply staging/<batch-id>/ --plan-confirmed
-
-# 3. Health check
-# Option A (Claude Code): /wiki-lint runs automatically at the end of /wiki-ingest-batch
-# Option B (CLI only — after wikiforge apply):
-python scripts/wiki_lint.py
+# 3. Health check — /wiki-lint runs automatically at the end of /wiki-ingest-batch
 
 # 4. Commit (optional — only if tracking the wiki with git)
 git add wiki/ manifests/
@@ -380,7 +299,7 @@ wikiforge/
   CLAUDE.md                         ← operational constitution — read before every session
   README.md                         ← this file
   .env.example                      ← environment variable template (copy to .env)
-  pyproject.toml                    ← Python package (wikiforge CLI entry point)
+  pyproject.toml                    ← Python package (deps for the batch pipeline + scripts)
   .wikiforge.yml                    ← vault configuration (vault_root, engine_version)
 
   raw/                              ← SOURCE MATERIAL — IMMUTABLE
@@ -429,7 +348,7 @@ wikiforge/
       update-plan.json              ← merged UpdatePlan — dry-run output
 
   scripts/                          ← DETERMINISTIC SCRIPTS (Python, no LLM)
-    batch_ingest.py                 ← CLI entry point (also installed as `wikiforge`)
+    batch_ingest.py                 ← batch pipeline driver, invoked by /wiki-ingest-batch
     build_wiki_index.py             ← builds SQLite FTS5 search index
     wiki_lint.py                    ← runs all checks in parallel
     validate_frontmatter.py         ← checks required frontmatter fields
